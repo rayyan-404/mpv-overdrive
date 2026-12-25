@@ -796,9 +796,9 @@ local stereo_on = is_stereo_downmix()
 local quiet_on = has_af("acompressor")
 local delay = mp.get_property_number("audio-delay", 0) or 0
 return {
-{ id = "aud_even", icon = "eq_bars", label = "Even volume", toggle = true, toggle_on = even_on, toggle_id = even_on and "aud_even_off" or "aud_even_on" },
-{ id = "aud_stereo", icon = "stereo_ch", label = "Downmix to stereo", toggle = true, toggle_on = stereo_on, toggle_id = stereo_on and "aud_stereo_off" or "aud_stereo_on" },
-{ id = "aud_quiet", icon = "compress", label = "Quiet loud sounds", toggle = true, toggle_on = quiet_on, toggle_id = quiet_on and "aud_quiet_off" or "aud_quiet_on" },
+{ id = "aud_even", icon = "eq_bars", label = "Even volume", switch = { "OFF", "ON" }, switch_right = even_on, toggle_id = even_on and "aud_even_off" or "aud_even_on" },
+{ id = "aud_stereo", icon = "stereo_ch", label = "Downmix to stereo", switch = { "OFF", "ON" }, switch_right = stereo_on, toggle_id = stereo_on and "aud_stereo_off" or "aud_stereo_on" },
+{ id = "aud_quiet", icon = "compress", label = "Quiet loud sounds", switch = { "OFF", "ON" }, switch_right = quiet_on, toggle_id = quiet_on and "aud_quiet_off" or "aud_quiet_on" },
 { id = "aud_delay", icon = "clock", label = "Audio Delay", value = string.format("%+.1fs", delay), tall = true, pills = {
 { id = "aud_delay_down", text = "-0.1s" },
 { id = "aud_delay_reset", text = "Reset" },
@@ -1140,8 +1140,8 @@ local function get_navigation_items()
             { id = "nav_prev", text = "Prev", disabled = not has_multi },
             { id = "nav_next", text = "Next", disabled = not has_multi },
         }},
-        { id = "nav_loop_file", icon = "repeat", label = "Loop Current File", toggle = true, toggle_on = lf, toggle_id = lf and "loop_file_off" or "loop_file_on" },
-        { id = "nav_loop_pl", icon = "repeat", label = "Loop Playlist", divider = true, toggle = true, toggle_on = lp, toggle_id = lp and "loop_pl_off" or "loop_pl_on" },
+        { id = "nav_loop_file", icon = "repeat", label = "Loop Current File", switch = { "OFF", "ON" }, switch_right = lf, toggle_id = lf and "loop_file_off" or "loop_file_on" },
+        { id = "nav_loop_pl", icon = "repeat", label = "Loop Playlist", divider = true, switch = { "OFF", "ON" }, switch_right = lp, toggle_id = lp and "loop_pl_off" or "loop_pl_on" },
         { id = "nav_reveal", icon = "folder", label = "Show in File Manager", value = "", divider = true, disabled = not is_local },
         { id = "dmenu", icon = "trash", label = "The DMenu", value = "", has_sub = true },
     }
@@ -1302,7 +1302,7 @@ local function get_screenshot_items()
             { id = "ss_prev", text = "Prev Frame" },
             { id = "ss_next", text = "Next Frame" },
         }},
-        { id = "ss_sub_tog", icon = "subtitles", label = "Subtitles", toggle = true, toggle_on = sub_on, toggle_id = "sub_toggle", divider = true },
+        { id = "ss_sub_tog", icon = "subtitles", label = "Subtitles", switch = { "OFF", "ON" }, switch_right = sub_on, toggle_id = "sub_toggle", divider = true },
         { id = "ss_row_capture", icon = "camera", label = "Capture Screenshot", value = "PNG", divider = true },
         { id = "ss_change_dir",  icon = "file_open", label = "Save Location", value = short_dir },
         { id = "ss_row_dir",     icon = "folder", label = "Open Screenshots Folder", value = "" },
@@ -1314,7 +1314,7 @@ local function get_tools_items()
     local is_local = (mp.get_property("path", "") ~= "" and not is_stream_url())
     return {
         { id = "keybinds",        icon = "keyboard",     label = "Key Bindings",           value = tostring(#binds) .. " keys", divider = true, has_sub = true },
-        { id = "tools_matugen",   icon = "matugen_wand", label = "Matugen Theme",          toggle = true, toggle_on = matugen_enabled, toggle_id = matugen_enabled and "matugen_off" or "matugen_on" },
+        { id = "tools_matugen",   icon = "matugen_wand", label = "Matugen Theme",          switch = { "OFF", "ON" }, switch_right = matugen_enabled, toggle_id = matugen_enabled and "matugen_off" or "matugen_on" },
         { id = "tools_file_dir",  icon = "file_locate",  label = "Show in Directory",      value = "Current file", disabled = not is_local },
         { id = "tools_cfg_dir",   icon = "cfg_folder",   label = "Open mpv Config Folder", value = "~/.config/mpv" },
     }
@@ -2074,18 +2074,18 @@ sr.x, sr.y, clip_tag, kb_focus and 1.9 or 1.2, bord_c, scale_alpha(bord_a, row_p
 local half_w = sr.w * 0.5
 local thumb_x = sr.x + (item.switch_right and half_w or 0)
 parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)%s\p1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s{\p0}]],
-thumb_x + 2 * scale, sr.y + 2 * scale, clip_tag, scale_alpha("10", row_p), stadium_path(half_w - 4 * scale, sr.h - 4 * scale)
+[[{\an7\pos(%.2f,%.2f)%s\p1\bord0\shad0\1c&H%s&\1a&H%s&}%s{\p0}]],
+thumb_x + 2 * scale, sr.y + 2 * scale, clip_tag, mat_pal.acc, scale_alpha("10", row_p), stadium_path(half_w - 4 * scale, sr.h - 4 * scale)
 )
 parts[#parts + 1] = string.format(
 [[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
 sr.x + half_w * 0.5, sr.y + sr.h * 0.5, clip_tag, TEXT_FONT, pill_fs,
-item.switch_right and "D4D4D4" or "0B0B0B", scale_alpha(item.switch_right and "35" or "00", row_p), escape_ass(item.switch[1])
+item.switch_right and "D4D4D4" or mat_pal.acc_txt, scale_alpha(item.switch_right and "35" or "00", row_p), escape_ass(item.switch[1])
 )
 parts[#parts + 1] = string.format(
 [[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
 sr.x + half_w * 1.5, sr.y + sr.h * 0.5, clip_tag, TEXT_FONT, pill_fs,
-item.switch_right and "0B0B0B" or "D4D4D4", scale_alpha(item.switch_right and "00" or "35", row_p), escape_ass(item.switch[2])
+item.switch_right and mat_pal.acc_txt or "D4D4D4", scale_alpha(item.switch_right and "00" or "35", row_p), escape_ass(item.switch[2])
 )
 elseif item.toggle or item.switch then
 local rcy = r.y + r.h * 0.5
