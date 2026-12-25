@@ -58,6 +58,7 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 | `Ctrl + s` | Capture PNG Screenshot |
 
 more on keybind cheatsheet triggered by k (see screenshot folder)
+
 ---
 
 ## Installation
