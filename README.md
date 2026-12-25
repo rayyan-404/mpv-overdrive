@@ -1,6 +1,6 @@
 # mpv OVERDRIVE!
 
-High-speed, zero-bloat pure-vector HUD and control suite for `mpv`.
+High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 
 ---
 
