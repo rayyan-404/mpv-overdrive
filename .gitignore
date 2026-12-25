@@ -2,3 +2,4 @@ watch_later/
 bookmarks.json
 menus_settings.json
 *.log
+*.bak
