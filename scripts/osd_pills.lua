@@ -29,12 +29,12 @@ local function sync_mat_hud(force)
     end
 end
 
-local FRAME_INTERVAL, SEEK_DUR, STATUS_HOLD, STATUS_FADE, LIST_HOLD, LIST_FADE, TEXT_FONT = 1/120, 0.62, 0.95, 0.22, 2.40, 0.25, "Inter"
+local SEEK_DUR, STATUS_HOLD, STATUS_FADE, LIST_HOLD, LIST_FADE, TEXT_FONT = 0.92, 1.15, 0.34, 2.50, 0.36, "Inter"
 local ui = mp.create_osd_overlay("ass-events"); ui.z = 15
-local seek_state, status_state, list_state, anim_timer, initialized = nil, nil, nil, nil, false
+local seek_state, status_state, list_state, anim_active, initialized = nil, nil, nil, false, false
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 local function lerp(a, b, t) return a + (b - a) * t end
-local function ease_out(t) local u = 1 - clamp(t, 0, 1); return 1 - u * u * u end
+local function ease_out(t) return math.sin(clamp(t, 0, 1) * math.pi * 0.5) end
 local function ease_in_out(t) t = clamp(t, 0, 1); return t < 0.5 and 4 * t * t * t or 1 - ((-2 * t + 2) ^ 3) / 2 end
 local function get_scale(w, h) return clamp(math.min(w / 1280, h / 720), 0.70, 1.45) * 1.25 end
 local function fmt_ts(s) s = math.max(0, math.floor((s or 0) + 0.5)); local h, m, sec = math.floor(s / 3600), math.floor((s % 3600) / 60), s % 60; return h > 0 and string.format("%02d:%02d:%02d", h, m, sec) or string.format("%02d:%02d", m, sec) end
@@ -168,7 +168,7 @@ end
 local function draw_track_list_card(w, h, scale, now, st)
     local elapsed = now - st.start
     if elapsed >= LIST_HOLD + LIST_FADE then return nil end
-    local fade_in = ease_out(clamp(elapsed / 0.11, 0, 1))
+    local fade_in = ease_out(clamp(elapsed / 0.22, 0, 1))
     local op = fade_in * (1.0 - ease_in_out(clamp((elapsed - LIST_HOLD) / LIST_FADE, 0, 1)))
     if op <= 0.005 then return "" end
     local rows, max_vis, total = st.rows, 9, #st.rows
@@ -180,7 +180,7 @@ local function draw_track_list_card(w, h, scale, now, st)
     local hdr_h, row_h, pad_x, pad_y = 30 * scale, 22 * scale, 16 * scale, 10 * scale
     local card_w = math.min(w * 0.78, 430 * scale)
     local card_h = hdr_h + (last_i - first_i + 1) * row_h + pad_y * 1.4
-    local cx, cy = (w - card_w) * 0.5, 22 * scale + lerp(-6 * scale, 0, fade_in)
+    local cx, cy = (w - card_w) * 0.5, 22 * scale + lerp(-14 * scale, 0, fade_in)
     local fa = string.format("%02X", math.floor(255 * (1.0 - (1.0 - 0x36 / 255.0) * op) + 0.5))
     local ra = string.format("%02X", math.floor(255 * (1.0 - (1.0 - 0x98 / 255.0) * op) + 0.5))
     local out = { string.format([[{\an7\pos(%.2f,%.2f)\p1\bord1.2\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]], cx, cy, mat_c.bord, ra, mat_c.bg, fa, rounded_rect_path(card_w, card_h, 14 * scale)) }
@@ -209,34 +209,42 @@ local function render()
     if seek_state then
         local el = now - seek_state.start
         if el >= SEEK_DUR then seek_state = nil else
-            local op = ease_out(clamp(el / 0.08, 0, 1)) * (1.0 - ease_in_out(clamp((el - (SEEK_DUR - 0.16)) / 0.16, 0, 1)))
+            local fi = ease_out(clamp(el / 0.28, 0, 1))
+            local op = fi * (1.0 - ease_in_out(clamp((el - (SEEK_DUR - 0.30)) / 0.30, 0, 1)))
             local txt = (seek_state.dir > 0 and "+" or "-") .. tostring(math.abs(seek_state.total)) .. "s"
             local ph, pw = 42 * scale, math.max(76, #txt * 9.5 + 34) * scale
-            parts[#parts + 1] = draw_pill((seek_state.dir > 0) and (w - 54 * scale - pw) or (54 * scale), (h - ph) * 0.5, pw, ph, op, txt, math.floor(15 * scale + 0.5), nil, (seek_state.dir > 0) and "right" or "left")
+            local slide = lerp(seek_state.dir * -26 * scale, 0, fi)
+            parts[#parts + 1] = draw_pill(((seek_state.dir > 0) and (w - 54 * scale - pw) or (54 * scale)) + slide, (h - ph) * 0.5, pw, ph, op, txt, math.floor(15 * scale + 0.5), nil, (seek_state.dir > 0) and "right" or "left")
         end
     end
     if list_state then local card = draw_track_list_card(w, h, scale, now, list_state); if not card then list_state = nil else parts[#parts + 1] = card end
     elseif status_state then
         local el = now - status_state.start
         if el >= STATUS_HOLD + STATUS_FADE then status_state = nil else
-            local fi = ease_out(clamp(el / 0.10, 0, 1)); local op = fi * (1.0 - ease_in_out(clamp((el - STATUS_HOLD) / STATUS_FADE, 0, 1)))
+            local fi = ease_out(clamp(el / 0.28, 0, 1)); local op = fi * (1.0 - ease_in_out(clamp((el - STATUS_HOLD) / STATUS_FADE, 0, 1)))
             local txt, ph = status_state.text, 38 * scale; local pw = math.max(96, #txt * 7.2 + 32) * scale
-            parts[#parts + 1] = draw_pill((w - pw) * 0.5, 22 * scale + lerp(-6 * scale, 0, fi), pw, ph, op, txt, math.floor(13 * scale + 0.5), nil, nil, status_state.col)
+            parts[#parts + 1] = draw_pill((w - pw) * 0.5, 22 * scale + lerp(-24 * scale, 0, fi), pw, ph, op, txt, math.floor(13 * scale + 0.5), nil, nil, status_state.col)
         end
     end
     local nd = table.concat(parts, "\n")
     if nd ~= ui.data or ui.res_x ~= w or ui.res_y ~= h then ui.res_x, ui.res_y, ui.data = w, h, nd; ui:update() end
 end
+local anim_timer = nil
 local function ensure_anim()
     if anim_timer then return end
-    anim_timer = mp.add_periodic_timer(FRAME_INTERVAL, function()
+    anim_timer = mp.add_periodic_timer(1 / 144, function()
         render()
-        if not seek_state and not status_state and not list_state then anim_timer:kill(); anim_timer = nil end
+        if not seek_state and not status_state and not list_state then
+            anim_timer:kill()
+            anim_timer = nil
+        end
     end)
 end
 local function show_status_pill(text, force, col)
     if (not initialized and not force) or not text or text == "" then return end
-    status_state = { text = text, start = mp.get_time(), col = (col and col ~= "") and col or nil }; render(); ensure_anim()
+    local now = mp.get_time()
+    local keep_start = (status_state and (now - status_state.start) < STATUS_HOLD) and (now - 0.28) or now
+    status_state = { text = text, start = keep_start, col = (col and col ~= "") and col or nil }; render(); ensure_anim()
 end
 local function show_track_list_pill(kind)
     if not initialized or mp.get_property_bool("user-data/menu-open", false) then return end
