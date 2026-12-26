@@ -26,7 +26,7 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 ## Features
 
 ### Interface & Feedback
-- **144Hz Pure-Vector UI (`\p1`):** Crisp resolution-independent icons, floating rounded drawers, interactive seekbar with chapter markers, and dynamic status pills — zero external icon fonts required.
+- **display-synced Pure-Vector UI (`\p1`):** Crisp resolution-independent icons, floating rounded drawers, interactive seekbar with chapter markers, and dynamic status pills — zero external icon fonts required.
 - **Dynamic OSD Pills (`osd_pills.lua`):** Top-center feedback pills with progressive volume waves, pure-red boost alert above `100%`, and diagonal slash indicators for muted/off states.
 - **Playback & Clock Card (`osd_info.lua`):** Flash (`t`) or pin (`T`) a floating card showing elapsed/remaining time, system clock, and exact finish timestamp.
 - **Interactive Cheatsheet (`cheatsheet_ui.lua`):** Press `k` for a scrollable, categorized keybinding guide with mouse-wheel and arrow-key navigation.
