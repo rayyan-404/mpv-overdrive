@@ -150,7 +150,7 @@ local PERSIST_KEYS = {
     "sub-font", "sub-bold", "sub-font-size", "sub-pos", "sub-color",
     "sub-border-style", "sub-border-size", "sub-shadow-offset", "sub-shadow-color", "sub-back-color",
     "audio-channels", "af",
-    "hwdec", "glsl-shaders", "keepaspect", "panscan", "video-aspect-override",
+    "keepaspect", "panscan", "video-aspect-override",
     "screenshot-directory",
 }
 
@@ -791,7 +791,7 @@ end
 return items
 end
 local function get_aud_settings_items()
-local even_on = has_af("loudnorm")
+local even_on = has_af("dynaudnorm")
 local stereo_on = is_stereo_downmix()
 local quiet_on = has_af("acompressor")
 local delay = mp.get_property_number("audio-delay", 0) or 0
@@ -2437,9 +2437,9 @@ elseif pill_id == "aud_toggle" then mp.commandv("cycle", "mute")
 elseif pill_id == "aud_tracks" then switch_page("aud_tracks"); return
 elseif pill_id == "aud_settings" then switch_page("aud_settings"); return
 elseif pill_id == "aud_even_on" then
-if not has_af("loudnorm") then mp.commandv("af", "add", "loudnorm=I=-16:TP=-1.5:LRA=11") end
+if not has_af("dynaudnorm") then mp.commandv("af", "add", "dynaudnorm=f=50:g=3:p=0.95") end
 elseif pill_id == "aud_even_off" then
-if has_af("loudnorm") then mp.commandv("af", "remove", "loudnorm=I=-16:TP=-1.5:LRA=11") end
+if has_af("dynaudnorm") then mp.commandv("af", "remove", "dynaudnorm=f=50:g=3:p=0.95") end
 elseif pill_id == "aud_stereo_on" then mp.set_property("audio-channels", "stereo")
 elseif pill_id == "aud_stereo_off" then mp.set_property("audio-channels", "auto-safe")
 elseif pill_id == "aud_quiet_on" then
