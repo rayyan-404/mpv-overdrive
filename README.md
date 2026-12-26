@@ -19,7 +19,7 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 
 | Keybinding Cheatsheet (`k`) | About Overdrive |
 | :---: | :---: |
-| ![Keybinds Cheatsheet](screenshots/keybinds%20cheatsheet.png) | ![About Overdrive](screenshots/about.png) |
+| ![Keybinds Cheatsheet](screenshots/keybinds-cheatsheet.png) | ![About Overdrive](screenshots/about.png) |
 
 ---
 
@@ -56,10 +56,6 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 | `t` / `T` | Flash / Pin Playback & Clock Card |
 | `c` / `n` | Toggle Subtitles / Cycle Audio Track |
 | `Ctrl + s` | Capture PNG Screenshot |
-
-## Keybinds Cheatsheet
-
-![Hotkey Cheatsheet](screenshots/keybinds-cheatsheet.png)
 
 ---
 
