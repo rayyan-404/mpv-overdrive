@@ -9,17 +9,17 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 ### Playback HUD
 ![Main HUD](screenshots/hud.png)
 
-### Overdrive Drawer & Live Matugen Theme
+### Overdrive Drawer
+![Overdrive Drawer](screenshots/menu.png)
 
-| Overdrive Drawer | Live Matugen Wallpaper Sync |
-| :---: | :---: |
-| ![Overdrive Drawer](screenshots/menu.png) | ![Matugen Theme](screenshots/matugen.png) |
+### Live Matugen Wallpaper Sync
+![Matugen Theme](screenshots/matugen.png)
 
-### Interactive Cheatsheet & About (`V1.0.0-Plumcake`)
+### Keybinding Cheatsheet (`k`)
+![Keybinds Cheatsheet](screenshots/keybinds-cheatsheet.png)
 
-| Keybinding Cheatsheet (`k`) | About Overdrive |
-| :---: | :---: |
-| ![Keybinds Cheatsheet](screenshots/keybinds-cheatsheet.png) | ![About Overdrive](screenshots/about.png) |
+### About Overdrive (`V1.0.0-Plumcake`)
+![About Overdrive](screenshots/about.png)
 
 ---
 
@@ -52,7 +52,7 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 | `Shift + p` / `Shift + c` | Open Playlist / Chapters Menu |
 | `w` / `s` | Volume `+10%` / `-10%` (red boost alert above `100%`) |
 | `a` / `d` | Seek `-10s` / `+10s` |
-| `Left` / `Right` | Fine Seek `-5s` / `+5s` |
+| `Left` / `Right` | Fine Seek `-3s` / `+3s` |
 | `t` / `T` | Flash / Pin Playback & Clock Card |
 | `c` / `n` | Toggle Subtitles / Cycle Audio Track |
 | `Ctrl + s` | Capture PNG Screenshot |
@@ -67,4 +67,3 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
    `git clone https://github.com/rayyan-404/mpv-overdrive.git ~/.config/mpv`
 
 > **Optional:** To use live wallpaper theming, enable `[templates.mpv]` in `~/.config/matugen/config.toml` outputting to `~/.config/matugen/generated/mpv.json`, then toggle **Matugen Theme** in **Tools**.
-
