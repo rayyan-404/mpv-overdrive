@@ -643,8 +643,24 @@ local muted = mp.get_property_bool("mute", false)
 return (aid ~= "no" and aid ~= false and not muted)
 end
 local function has_af(tag)
-local af = mp.get_property("af", "") or ""
-return af:find(tag, 1, true) ~= nil
+local af = mp.get_property_native("af")
+if type(af) == "table" then
+    for _, f in ipairs(af) do
+        if (f.name == tag or f.label == tag) and f.enabled ~= false then return true end
+    end
+    return false
+end
+local s = mp.get_property("af", "") or ""
+return s:find(tag, 1, true) ~= nil
+end
+local function remove_af(tag)
+local af = mp.get_property_native("af")
+if type(af) ~= "table" then return end
+local kept = {}
+for _, f in ipairs(af) do
+    if f.name ~= tag and f.label ~= tag then kept[#kept + 1] = f end
+end
+mp.set_property_native("af", kept)
 end
 local function is_stereo_downmix()
 return (mp.get_property("audio-channels", "auto-safe") or "auto-safe") == "stereo"
@@ -2439,13 +2455,13 @@ elseif pill_id == "aud_settings" then switch_page("aud_settings"); return
 elseif pill_id == "aud_even_on" then
 if not has_af("dynaudnorm") then mp.commandv("af", "add", "dynaudnorm=f=50:g=3:p=0.95") end
 elseif pill_id == "aud_even_off" then
-if has_af("dynaudnorm") then mp.commandv("af", "remove", "dynaudnorm=f=50:g=3:p=0.95") end
+remove_af("dynaudnorm")
 elseif pill_id == "aud_stereo_on" then mp.set_property("audio-channels", "stereo")
 elseif pill_id == "aud_stereo_off" then mp.set_property("audio-channels", "auto-safe")
 elseif pill_id == "aud_quiet_on" then
 if not has_af("acompressor") then mp.commandv("af", "add", "acompressor=ratio=4:threshold=-20dB:attack=20:release=250") end
 elseif pill_id == "aud_quiet_off" then
-if has_af("acompressor") then mp.commandv("af", "remove", "acompressor=ratio=4:threshold=-20dB:attack=20:release=250") end
+remove_af("acompressor")
 elseif pill_id == "aud_delay_up" then mp.commandv("add", "audio-delay", "0.1")
 elseif pill_id == "aud_delay_down" then mp.commandv("add", "audio-delay", "-0.1")
 elseif pill_id == "aud_delay_reset" then mp.set_property_number("audio-delay", 0)
