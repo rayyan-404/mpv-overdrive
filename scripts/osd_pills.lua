@@ -153,7 +153,14 @@ local function draw_pill(x, y, w, h, opacity, label, fs, icon_kind, align_mode, 
         local vol_n = tonumber(tostring(label):match("mpv volume.-(%d+)%%"))
         local is_boost = (vol_n ~= nil and vol_n > 100)
         if is_boost then ico = ico:gsub("FFFFFF", "0000FF") end
-        local txt = string.format([[{\an4\pos(%.2f,%.2f)\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]], start_x + ico_span, y + h * 0.5, TEXT_FONT, fs, is_boost and "0000FF" or "FFFFFF", ta, esc_ass(label))
+        local disp_lbl = esc_ass(label)
+        if ik == "time" then
+            local c_t, t_t = tostring(label):match("^(.-)(%s*/%s*.*)$")
+            if c_t and t_t then
+                disp_lbl = "{\b800}" .. esc_ass(c_t) .. "{\b300\1c&HB0B0B0&}" .. esc_ass(t_t)
+            end
+        end
+        local txt = string.format([[{\an4\pos(%.2f,%.2f)\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]], start_x + ico_span, y + h * 0.5, TEXT_FONT, fs, is_boost and "0000FF" or "FFFFFF", ta, disp_lbl)
         return bg .. "\n" .. ico .. "\n" .. txt
     end
     return bg .. "\n" .. string.format([[{\an5\pos(%.2f,%.2f)\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]], px + pw * 0.5, y + h * 0.5, TEXT_FONT, fs, accent_col or "FFFFFF", ta, esc_ass(label))
