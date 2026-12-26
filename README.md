@@ -52,12 +52,12 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 | `Shift + p` / `Shift + c` | Open Playlist / Chapters Menu |
 | `w` / `s` | Volume `+10%` / `-10%` (red boost alert above `100%`) |
 | `a` / `d` | Seek `-10s` / `+10s` |
-| `Left` / `Right` | Fine Seek `-3s` / `+3s` |
+| `Left` / `Right` | Fine Seek `-5s` / `+5s` |
 | `t` / `T` | Flash / Pin Playback & Clock Card |
 | `c` / `n` | Toggle Subtitles / Cycle Audio Track |
 | `Ctrl + s` | Capture PNG Screenshot |
 
-more on keybind cheatsheet triggered by k (see screenshot folder)
+![Hotkey Cheatsheet](screenshots/keybinds-cheatsheet.png)
 
 ---
 
