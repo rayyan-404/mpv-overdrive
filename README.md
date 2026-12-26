@@ -57,7 +57,7 @@ High-speed, minimal design, pure-vector HUD and control suite for `mpv`.
 | `c` / `n` | Toggle Subtitles / Cycle Audio Track |
 | `Ctrl + s` | Capture PNG Screenshot |
 
-## keybinds Cheatsheet
+## Keybinds Cheatsheet
 
 ![Hotkey Cheatsheet](screenshots/keybinds-cheatsheet.png)
 
