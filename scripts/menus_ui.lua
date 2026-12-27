@@ -37,14 +37,38 @@ local function get_system_fonts()
     return list
 end
 
+local fav_fonts = {}
+local function toggle_fav_font(fam)
+    if not fam or fam == "" then return end
+    fav_fonts[fam] = not fav_fonts[fam] or nil
+end
+
 local function get_sub_fonts_items()
     local cur = mp.get_property("sub-font", "Inter") or "Inter"
-    local items = {}
+    local favs, rest = {}, {}
     for _, fam in ipairs(get_system_fonts()) do
+        if fav_fonts[fam] then favs[#favs + 1] = fam else rest[#rest + 1] = fam end
+    end
+    local items = {}
+    for idx, fam in ipairs(favs) do
         local is_sel = (fam == cur)
         items[#items + 1] = {
             id = "sub_font_set",
             font_name = fam,
+            is_fav = true,
+            divider = (idx == #favs and #rest > 0),
+            icon = is_sel and "check" or "",
+            label = fam,
+            value = "",
+            selected = is_sel,
+        }
+    end
+    for _, fam in ipairs(rest) do
+        local is_sel = (fam == cur)
+        items[#items + 1] = {
+            id = "sub_font_set",
+            font_name = fam,
+            is_fav = false,
             icon = is_sel and "check" or "",
             label = fam,
             value = "",
@@ -162,6 +186,7 @@ local function save_persistent_settings()
     end
     data["__ss_jump_sec"] = ss_jump_sec
     data["__matugen_theme"] = matugen_enabled
+    local fl = {}; for k, v in pairs(fav_fonts) do if v then fl[#fl + 1] = k end end; table.sort(fl); data["__fav_fonts"] = fl
     local f = io.open(settings_file, "w")
     if f then
         f:write(utils.format_json(data) or "{}")
@@ -182,6 +207,9 @@ do
             matugen_enabled = d["__matugen_theme"]
             refresh_matugen_palette(true)
         end
+        if type(d) == "table" and type(d["__fav_fonts"]) == "table" then
+            fav_fonts = {}; for _, fn in ipairs(d["__fav_fonts"]) do if type(fn) == "string" and fn ~= "" then fav_fonts[fn] = true end end
+        end
     end
 end
 mp.set_property("screenshot-format", "png")
@@ -194,6 +222,15 @@ mp.set_property("screenshot-template", "%F-%P")
     if type(data) ~= "table" then return end
     for _, k in ipairs(PERSIST_KEYS) do
         if data[k] ~= nil then
+            if k == "af" and type(data[k]) == "table" then
+                local clean = {}
+                for _, flt in ipairs(data[k]) do
+                    if flt.name ~= "loudnorm" and flt.label ~= "loudnorm" then
+                        clean[#clean + 1] = flt
+                    end
+                end
+                data[k] = clean
+            end
             pcall(function() mp.set_property_native(k, data[k]) end)
         end
     end
@@ -620,6 +657,26 @@ cx - w - t * 0.7, cy + h - t * 0.7, cx + w - t * 1.4, cy, cx - w - t * 0.7, cy -
 )
 return vec_icon(p1, alpha_hex, alpha_mult, clip_tag)
 end
+local function draw_heart_icon(cx, cy, s, filled, alpha_hex, alpha_mult, clip_tag)
+    local k = 0.5522848
+    local r = 2.6 * s
+    local lx, rx, ty = cx - r, cx + r, cy - 1.6 * s
+    local by = cy + 5.2 * s
+    local outer = string.format(
+        "m %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f l %.2f %.2f l %.2f %.2f c",
+        cx, ty + 0.6*s,
+        cx - 0.4*s, ty - r, lx - r, ty - r, lx - r, ty,
+        lx - r, ty + r*0.9, cx - 2.6*s, cy + 2.6*s, cx, by,
+        cx + 2.6*s, cy + 2.6*s, rx + r, ty + r*0.9, rx + r, ty,
+        rx + r, ty - r, cx + 0.4*s, ty - r, cx, ty + 0.6*s,
+        cx, ty + 0.6*s, cx, ty + 0.6*s
+    )
+    if filled then
+        return string.format([[{\an7\pos(0,0)%s\p1\bord0\shad0\1c&H3643F4&\1a&H%s&}%s{\p0}]], clip_tag or "", scale_alpha(alpha_hex or "00", alpha_mult), outer)
+    end
+    return string.format([[{\an7\pos(0,0)%s\p1\bord1.25\shad0\3c&HD4D4D4&\3a&H%s&\1a&HFF&}%s{\p0}]], clip_tag or "", scale_alpha(alpha_hex or "28", alpha_mult), outer)
+end
+
 local function draw_chevron_left(cx, cy, s, alpha_hex, alpha_mult)
 local w, h, t = 3.2 * s, 5.2 * s, 1.2 * s
 local p1 = string.format(
@@ -1765,7 +1822,7 @@ local back_cx = dx + pad_x + 12 * scale
 local close_cx = dx + dw - pad_x - close_d * 0.5
 local exp_cx = close_cx - close_d - 6 * scale
 local close_cy = header_y
-local list_y = dy + 62 * scale
+local list_y = dy + ((current_page == "sub_fonts") and 136 or 62) * scale
 local list_bottom = dy + dh - 14 * scale
 local view_h = math.max(80, list_bottom - list_y)
 local row_h = ROW_HEIGHT * scale
@@ -1912,9 +1969,22 @@ local val_fs = math.floor(12 * scale + 0.5)
 local pill_fs = math.floor(11.2 * scale + 0.5)
 -- Clip tag so scrolled items never bleed over header or bottom edge
 local clip_tag = ""
+if current_page == "sub_fonts" then
+    local cur_f = mp.get_property("sub-font", "Inter") or "Inter"
+    local bx, by = geo.dx + geo.pad_x + 4 * scale, geo.dy + 60 * scale
+    local bw, bh = geo.row_w - 8 * scale, 64 * scale
+    local cx_m = geo.dx + geo.dw * 0.5
+    local is_b = mp.get_property_bool("sub-bold", false)
+    local sc_raw = (mp.get_property("sub-color", "#FFFFFF") or "#FFFFFF"):gsub("^#", "")
+    local sc_bgr = (#sc_raw >= 6) and (sc_raw:sub(#sc_raw-1,#sc_raw) .. sc_raw:sub(#sc_raw-3,#sc_raw-2) .. sc_raw:sub(#sc_raw-5,#sc_raw-4)):upper() or "FFFFFF"
+    parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)\p1\bord1.1\shad0\3c&H%s&\3a&H%s&\1c&H080808&\1a&H%s&}%s{\p0}]], bx, by, mat_pal.bord, scale_alpha("75", p), scale_alpha("22", p), rounded_rect_path(bw, bh, 11 * scale))
+    parts[#parts + 1] = string.format([[{\an5\pos(%.2f,%.2f)\fn%s\fs%d\%s\bord1.4\shad1.0\3c&H000000&\4c&H000000&\1c&H%s&\1a&H%s&}The quick brown fox · 12:34]], cx_m, by + bh * 0.42, escape_ass(cur_f), math.floor(16.5 * scale + 0.5), is_b and "b1" or "b0", sc_bgr, scale_alpha("00", p))
+    parts[#parts + 1] = string.format([[{\an5\pos(%.2f,%.2f)\fn%s\fs%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}Preview: %s]], cx_m, by + bh * 0.78, TEXT_FONT, math.floor(9.8 * scale + 0.5), scale_alpha("35", p), escape_ass(cur_f))
+    parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)\p1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}m 0 0 l %.2f 0 %.2f 1.0 0 1.0 c{\p0}]], geo.dx + geo.pad_x + 8 * scale, geo.list_y - 6 * scale, scale_alpha("C6", p), geo.row_w - 16 * scale, geo.row_w - 16 * scale)
+end
 local cur_item = (hovered_row and hovered_row >= 1) and items[hovered_row] or nil
 local hr = (hovered_row and hovered_row >= 1) and rects[hovered_row] or nil
-if cur_item and cur_item.id ~= "about_credit" and cur_item.id ~= "about_hero" and not cur_item.guide_toggle and not cur_item.guide_lines and not cur_item.zoom_slider and not cur_item.pills and not cur_item.toggle and not cur_item.switch and not cur_item.stepper and not cur_item.seekbar and not cur_item.disabled and hr and hr.y >= geo.list_y - 2 and hr.y + hr.h <= geo.list_bottom + 2 then
+if cur_item and cur_item.id ~= "about_credit" and cur_item.id ~= "about_hero" and cur_item.id ~= "sub_font_preview" and not cur_item.guide_toggle and not cur_item.guide_lines and not cur_item.zoom_slider and not cur_item.pills and not cur_item.toggle and not cur_item.switch and not cur_item.stepper and not cur_item.seekbar and not cur_item.disabled and hr and hr.y >= geo.list_y - 2 and hr.y + hr.h <= geo.list_bottom + 2 then
     local col = (input_mode == "keyboard") and [[\bord1.8\3c&HFFFFFF&\3a&H12&\1c&HFFFFFF&\1a&HD2&]] or [[\bord1.8\3c&HFFFFFF&\3a&H18&\1c&HFFFFFF&\1a&HF0&]]
     parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)\p1\shad0%s}%s{\p0}]], geo.dx + geo.pad_x, hr.y, col, rounded_rect_path(geo.row_w, hr.h, 11 * scale))
 end
@@ -1922,7 +1992,7 @@ for i = first_vis, last_vis do
 local item = items[i]
 local r = rects[i]
 if item and r and r.y >= geo.list_y - 2 and r.y + r.h <= geo.list_bottom + 2 then
-if item.divider and (current_page == "root" or current_page == "sub_settings") and i < last_vis then
+if item.divider and (current_page == "root" or current_page == "sub_settings" or current_page == "sub_fonts") and i < last_vis then
     parts[#parts + 1] = string.format(
         [[{\an7\pos(%.2f,%.2f)%s\p1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}m 0 0 l %.2f 0 %.2f 1.0 0 1.0 c{\p0}]],
         geo.dx + geo.pad_x + 8 * scale, r.y + r.h + geo.row_gap * 0.5, clip_tag, scale_alpha("C6", p),
@@ -1940,7 +2010,17 @@ local row_p = item.disabled and (p * 0.34) or p
 local has_icon = (item.icon ~= nil and item.icon ~= "") or (current_page == "root")
 local icon_cx = rx + 20 * scale
 local text_x = rx + (has_icon and 38 or 14) * scale
-if item.id == "about_hero" then
+if item.id == "sub_font_preview" then
+    local bx, by = rx + 6 * scale, r.y + 4 * scale
+    local bw, bh = geo.row_w - 12 * scale, r.h - 8 * scale
+    local cx_m = rx + geo.row_w * 0.5
+    local is_b = mp.get_property_bool("sub-bold", false)
+    local sc_raw = (mp.get_property("sub-color", "#FFFFFF") or "#FFFFFF"):gsub("^#", "")
+    local sc_bgr = (#sc_raw >= 6) and (sc_raw:sub(#sc_raw-1,#sc_raw) .. sc_raw:sub(#sc_raw-3,#sc_raw-2) .. sc_raw:sub(#sc_raw-5,#sc_raw-4)):upper() or "FFFFFF"
+    parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.1\shad0\3c&H%s&\3a&H%s&\1c&H080808&\1a&H%s&}%s{\p0}]], bx, by, clip_tag, mat_pal.bord, scale_alpha("75", row_p), scale_alpha("28", row_p), rounded_rect_path(bw, bh, 11 * scale))
+    parts[#parts + 1] = string.format([[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\%s\bord1.4\shad1.0\3c&H000000&\4c&H000000&\1c&H%s&\1a&H%s&}The quick brown fox · 12:34]], cx_m, by + bh * 0.42, clip_tag, escape_ass(item.font_preview or "Inter"), math.floor(16.5 * scale + 0.5), is_b and "b1" or "b0", sc_bgr, scale_alpha("00", row_p))
+    parts[#parts + 1] = string.format([[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}Preview: %s]], cx_m, by + bh * 0.78, clip_tag, TEXT_FONT, math.floor(9.8 * scale + 0.5), scale_alpha("35", row_p), escape_ass(item.font_preview or "Inter"))
+elseif item.id == "about_hero" then
     local cx_m = rx + geo.row_w * 0.5
     local a0 = scale_alpha("00", row_p)
     local l_w, l_h = 172 * scale, 34 * scale
@@ -2111,9 +2191,10 @@ end
 local max_chars = has_icon and 29 or 33
 if (item.value and item.value ~= "") or item.has_sub then max_chars = max_chars - 5 end
 local disp_lbl = (#item.label > max_chars) and (item.label:sub(1, max_chars - 1) .. "…") or item.label
+local row_font = item.font_name and escape_ass(item.font_name) or TEXT_FONT
 parts[#parts + 1] = string.format(
 [[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]],
-text_x, rcy, clip_tag, TEXT_FONT, label_fs, scale_alpha("00", row_p), escape_ass(disp_lbl)
+text_x, rcy, clip_tag, row_font, label_fs, scale_alpha("00", row_p), escape_ass(disp_lbl)
 )
 local tr = get_inline_toggle_rect(rx, r.y, geo.row_w, r.h, scale)
 local is_hov = (hovered_row == i)
@@ -2300,6 +2381,15 @@ if has_icon then
 parts[#parts + 1] = draw_row_icon(item.icon or item.id, icon_cx, rcy, scale, "00", row_p, clip_tag)
 end
 local right_x = rx + geo.row_w - 12 * scale
+if item.font_name then
+    local h_cx = right_x - 10 * scale
+    local is_hhov = (hovered_row == i and hovered_pill == 2)
+    if is_hhov then
+        parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.0\shad0\3c&HFFFFFF&\3a&H35&\1c&HFFFFFF&\1a&HE4&}%s{\p0}]], h_cx - 12 * scale, rcy - 12 * scale, clip_tag, stadium_path(24 * scale, 24 * scale))
+    end
+    parts[#parts + 1] = draw_heart_icon(h_cx, rcy, scale * 0.95, item.is_fav, is_hhov and "00" or "20", row_p, clip_tag)
+    right_x = h_cx - 18 * scale
+end
 if item.has_sub then
 parts[#parts + 1] = draw_chevron_right(right_x - 3 * scale, rcy, scale, "35", p, clip_tag)
 right_x = right_x - 16 * scale
@@ -2707,7 +2797,7 @@ if item and item.zoom_slider then
     local cur_z = mp.get_property_number("video-zoom", 0) or 0
     mp.set_property_number("video-zoom", clamp(cur_z + delta * 0.08, -max_z, max_z))
     save_persistent_settings(); cached_items = get_page_items(current_page); render()
-elseif item and (item.pills or item.stepper) then
+elseif item and (item.pills or item.stepper or item.font_name) then
 local cnt = item.pills and #item.pills or 2
 hovered_pill = ((hovered_pill - 1 + delta) % cnt) + 1
 render()
@@ -2739,7 +2829,11 @@ elseif item.id == "toggle_sh_guide" then sh_guide_open = not sh_guide_open; cach
 elseif item.id == "sub_font_page" then
 switch_page("sub_fonts")
 elseif item.id == "sub_font_set" and item.font_name then
-mp.set_property("sub-font", item.font_name)
+if hovered_pill == 2 then
+    toggle_fav_font(item.font_name)
+else
+    mp.set_property("sub-font", item.font_name)
+end
 save_persistent_settings()
 cached_items = get_page_items(current_page); render()
 elseif item.id == "video" or item.id == "stream" or item.id == "playlist" or item.id == "chapters" or item.id == "navigation" or item.id == "dmenu" or item.id == "tools" or item.id == "keybinds" or item.id == "screenshot_page" or item.id == "bookmarks" then
@@ -2836,7 +2930,7 @@ elseif item.id == "video" or item.id == "stream" or item.id == "playlist" or ite
     elseif item.id == "chap_jump" and item.chap_idx ~= nil then
         mp.set_property_number("chapter", item.chap_idx)
         cached_items = get_page_items(current_page); render()
-    elseif item.id == "noop" or item.id == "about_hero" then
+    elseif item.id == "noop" or item.id == "about_hero" or item.id == "sub_font_preview" then
         return
     elseif item.id == "about_credit" then
         mp.command_native_async({ name = "subprocess", playback_only = false, args = { "xdg-open", "https://github.com" } }, function() end)
@@ -2918,7 +3012,7 @@ mp.add_forced_key_binding("LEFT", "menus-left", function() step_pill(-1) end)
 mp.add_forced_key_binding("RIGHT", "menus-right", function()
 local items = (#cached_items > 0) and cached_items or get_page_items(current_page)
 local item = hovered_row and items[hovered_row]
-if item and (item.pills or item.stepper or item.zoom_slider) then step_pill(1) else activate_selected() end
+if item and (item.pills or item.stepper or item.zoom_slider or item.font_name) then step_pill(1) else activate_selected() end
 end)
 mp.add_forced_key_binding("UP", "menus-up", function() move_selection(-1) end, { repeatable = true })
 mp.add_forced_key_binding("DOWN", "menus-down", function() move_selection(1) end, { repeatable = true })
@@ -3094,6 +3188,9 @@ update_hover_at_cursor = function(skip_render)
                     local rm, rp = get_inline_stepper_rects(geo.dx + geo.pad_x, r.y, geo.row_w, r.h, scale)
                     if mx >= rm.x and mx <= rm.x + rm.w and my >= rm.y and my <= rm.y + rm.h then found_pill = 1
                     elseif mx >= rp.x and mx <= rp.x + rp.w and my >= rp.y and my <= rp.y + rp.h then found_pill = 2 end
+                elseif item.font_name then
+                    local h_cx = geo.dx + geo.pad_x + geo.row_w - 22 * scale
+                    found_pill = (math.abs(mx - h_cx) <= 16 * scale) and 2 or 1
                 end
                 break
             end

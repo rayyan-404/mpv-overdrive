@@ -213,8 +213,7 @@ local function render()
             local op = fi * (1.0 - ease_in_out(clamp((el - (SEEK_DUR - 0.30)) / 0.30, 0, 1)))
             local txt = (seek_state.dir > 0 and "+" or "-") .. tostring(math.abs(seek_state.total)) .. "s"
             local ph, pw = 42 * scale, math.max(76, #txt * 9.5 + 34) * scale
-            local slide = lerp(seek_state.dir * -26 * scale, 0, fi)
-            parts[#parts + 1] = draw_pill(((seek_state.dir > 0) and (w - 54 * scale - pw) or (54 * scale)) + slide, (h - ph) * 0.5, pw, ph, op, txt, math.floor(15 * scale + 0.5), nil, (seek_state.dir > 0) and "right" or "left")
+            parts[#parts + 1] = draw_pill((seek_state.dir > 0) and (w - 54 * scale - pw) or (54 * scale), (h - ph) * 0.5, pw, ph, op, txt, math.floor(15 * scale + 0.5), nil, (seek_state.dir > 0) and "right" or "left")
         end
     end
     if list_state then local card = draw_track_list_card(w, h, scale, now, list_state); if not card then list_state = nil else parts[#parts + 1] = card end
