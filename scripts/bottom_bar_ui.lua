@@ -58,6 +58,7 @@ local S = {
     hovered_zone = nil,
     click_bound = false,
     hp = { 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    sp_hp = { 0, 0, 0, 0, 0 },
     ca = {},
     vol_expand = 1.0,
     is_dragging_vol = false,
@@ -149,12 +150,12 @@ end
 
 local function draw_pill_bg(x, y, w, h, hover_t, press_s)
     local t = ease_out(hover_t or 0)
-    local s = press_s or 1.0
+    local s = lerp(1.0, 1.06, t) * (press_s or 1.0)
     local sw, sh = w * s, h * s
     local sx, sy = x + (w - sw) * 0.5, y + (h - sh) * 0.5
     local c_val = math.floor(lerp(11, 145, t))
     local fill_color = (t <= 0.02) and mat_c.bg or string.format("%02X%02X%02X", c_val, c_val, c_val)
-    local fill_alpha = string.format("%02X", math.floor(lerp(0x54, 0x56, t)))
+    local fill_alpha = string.format("%02X", math.floor(lerp(0x72, 0x56, t)))
     local bord = math.max(1.1, sh * 0.032)
     local ring_alpha = string.format("%02X", math.floor(lerp(0xA8, 0x65, t)))
     return string.format(
@@ -171,7 +172,7 @@ local function draw_fading_pill(x, y, w, h, opacity, press_s)
     local bord = math.max(1.1, sh * 0.032)
     return string.format(
         [[{\an7\pos(%.2f,%.2f)\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
-        sx, sy, bord, mat_c.bord, scale_ass_alpha("A8", opacity), mat_c.bg, scale_ass_alpha("54", opacity), stadium_path(sw, sh)
+        sx, sy, bord, mat_c.bord, scale_ass_alpha("A8", opacity), mat_c.bg, scale_ass_alpha("72", opacity), stadium_path(sw, sh)
     )
 end
 
@@ -179,14 +180,16 @@ local function draw_btn_hover(cx, cy, h, hover_t, press_s)
     local t = ease_out(hover_t or 0)
     if t <= 0.01 then return "" end
     local pad = math.max(3, h * 0.11)
-    local d = (h - pad * 2) * (press_s or 1.0)
+    local d = (h - pad * 2) * lerp(0.82, 1.06, t) * (press_s or 1.0)
     local x, y = cx - d * 0.5, cy - d * 0.5
     local c_val = math.floor(lerp(24, 145, t))
     local fill_color = string.format("%02X%02X%02X", c_val, c_val, c_val)
+    local bord = math.max(1.1, d * 0.032)
+    local ring_alpha = math.floor(lerp(0xFF, 0x65, t))
     local alpha_val = math.floor(lerp(0xFF, 0x56, t))
     return string.format(
-        [[{\an7\pos(%.2f,%.2f)\p1\bord0\shad0\1c&H%s&\1a&H%s&}%s{\p0}]],
-        x, y, fill_color, scale_ass_alpha(string.format("%02X", alpha_val)), stadium_path(d, d)
+        [[{\an7\pos(%.2f,%.2f)\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
+        x, y, bord, mat_c.bord, scale_ass_alpha(string.format("%02X", ring_alpha)), fill_color, scale_ass_alpha(string.format("%02X", alpha_val)), stadium_path(d, d)
     )
 end
 
@@ -390,6 +393,12 @@ local exp_step = dt / 0.24
 local exp_tgt = (S.hovered_zone == 4) and 1.0 or 0.0
 if S.speed_expand < exp_tgt then S.speed_expand = math.min(exp_tgt, S.speed_expand + exp_step); active = true
 elseif S.speed_expand > exp_tgt then S.speed_expand = math.max(exp_tgt, S.speed_expand - exp_step); active = true end
+for idx = 1, #SPEED_PRESETS do
+local stgt = (S.hovered_zone == 4 and S.hovered_speed_idx == idx) and 1 or 0
+local scur = S.sp_hp[idx]
+if scur < stgt then S.sp_hp[idx] = math.min(stgt, scur + step); active = true
+elseif scur > stgt then S.sp_hp[idx] = math.max(stgt, scur - step); active = true end
+end
 local hold_active = (now < S.vol_hold_until)
 local vol_tgt = 1.0
 if S.vol_expand < vol_tgt then S.vol_expand = math.min(vol_tgt, S.vol_expand + exp_step); active = true
@@ -422,26 +431,28 @@ local is_muted = mp.get_property_bool("mute", false) or (raw_vol <= 0)
 local eff_vol = is_muted and 0 or raw_vol
 local cur_speed = mp.get_property_number("speed", 1.0) or 1.0
 local fs = math.floor(13.5 * scale + 0.5)
+local function ih(z) return lerp(1.0, 1.12, ease_out(S.hp[z])) end
+local sp_s = lerp(1.0, 1.045, ease_out(S.hp[4]))
 local parts = {
 draw_fading_pill(geo.mute_x, geo.y0, geo.vol_w, geo.h, geo.vol_exp_t, 1.0),
 draw_btn_hover(geo.mute_x + geo.mute_d * 0.5, cy, geo.h, S.hp[5], ps[5]),
-draw_speaker_icon(geo.mute_x + geo.mute_d * 0.5, cy, scale * ps[5], is_muted, eff_vol >= 100),
+draw_speaker_icon(geo.mute_x + geo.mute_d * 0.5, cy, scale * ps[5] * ih(5), is_muted, eff_vol >= 100),
 draw_pill_bg(geo.x0, geo.y0, geo.w, geo.h, 0, 1.0),
 draw_btn_hover(geo.z1_cx, cy, geo.h, S.hp[1], ps[1]),
 draw_btn_hover(geo.z2_cx, cy, geo.h, S.hp[2], ps[2]),
 draw_btn_hover(geo.z3_cx, cy, geo.h, S.hp[3], ps[3]),
-draw_sub_icon(geo.z1_cx, cy, scale * ps[1], sub_dim),
-draw_audio_icon(geo.z2_cx, cy, scale * ps[2], false),
-draw_chapters_icon(geo.z3_cx, cy, scale * ps[3], (mp.get_property_number("chapters", 0) or 0) <= 0),
-draw_fading_pill(geo.sp_x, geo.y0, geo.collapsed_w, geo.h, 1.0 - geo.exp_t, 1.0),
-draw_fading_pill(geo.sp_x, geo.y0, geo.expanded_w, geo.h, geo.exp_t, 1.0),
+draw_sub_icon(geo.z1_cx, cy, scale * ps[1] * ih(1), sub_dim),
+draw_audio_icon(geo.z2_cx, cy, scale * ps[2] * ih(2), false),
+draw_chapters_icon(geo.z3_cx, cy, scale * ps[3] * ih(3), (mp.get_property_number("chapters", 0) or 0) <= 0),
+draw_fading_pill(geo.sp_x, geo.y0, geo.collapsed_w, geo.h, 1.0 - geo.exp_t, sp_s),
+draw_fading_pill(geo.sp_x, geo.y0, geo.expanded_w, geo.h, geo.exp_t, sp_s),
 draw_pill_bg(geo.bm_x, geo.y0, geo.bm_d, geo.h, S.hp[9], ps[9]),
-draw_bookmark_icon(geo.bm_x + geo.bm_d * 0.5, cy, scale * ps[9]),
+draw_bookmark_icon(geo.bm_x + geo.bm_d * 0.5, cy, scale * ps[9] * ih(9)),
 draw_pill_bg(geo.pl_x, geo.y0, geo.pl_w, geo.h, S.hp[6], ps[6]),
-draw_playlist_icon(geo.pl_x + 24 * scale, cy, scale * ps[6]),
-draw_speed_text(geo.pl_x + 68 * scale, cy, "Playlist", math.floor(14 * scale + 0.5), "00", ps[6], 1.0),
+draw_playlist_icon(geo.pl_x + 24 * scale, cy, scale * ps[6] * ih(6)),
+draw_speed_text(geo.pl_x + 68 * scale, cy, "Playlist", math.floor(14 * scale + 0.5), "00", ps[6] * ih(6), 1.0),
 draw_pill_bg(geo.fs_x, geo.y0, geo.fs_d, geo.h, S.hp[7], ps[7]),
-draw_fullscreen_icon(geo.fs_x + geo.fs_d * 0.5, cy, scale * ps[7], is_fs),
+draw_fullscreen_icon(geo.fs_x + geo.fs_d * 0.5, cy, scale * ps[7] * ih(7), is_fs),
 }
 if geo.vol_exp_t > 0.005 then
 local vop = geo.vol_exp_t
@@ -461,7 +472,9 @@ parts[#parts + 1] = string.format(
 geo.vol_track_x, tr_y, active_col, scale_ass_alpha("00", vop), stadium_path(fill_w, tr_h)
 )
 end
-local thumb_r = (S.is_dragging_vol and 10.6 or 9.6) * scale
+local vh = ease_out(S.hp[8])
+local thumb_r = (S.is_dragging_vol and 11.5 or lerp(9.6, 10.8, vh)) * scale
+local v_sc = S.is_dragging_vol and 118 or lerp(100, 112, vh)
 local tcx = geo.vol_track_x + fill_w
 local ring_w = math.max(1.3, 1.55 * scale)
 parts[#parts + 1] = string.format(
@@ -470,38 +483,42 @@ tcx - thumb_r, cy - thumb_r, ring_w, active_col, scale_ass_alpha("00", vop), sca
 )
 local pct_str = tostring(math.floor(eff_vol + 0.5))
 parts[#parts + 1] = string.format(
-[[{\an5\pos(%.2f,%.2f)\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
-tcx, cy, TEXT_FONT, math.floor(10.0 * scale + 0.5),
+[[{\an5\pos(%.2f,%.2f)\fn%s\fs%d\fscx%.1f\fscy%.1f\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
+tcx, cy, TEXT_FONT, math.floor(10.0 * scale + 0.5), v_sc, v_sc,
 (is_boost and "0000FF" or "FFFFFF"), scale_ass_alpha("00", vop), pct_str
 )
 end
 if geo.exp_t < 0.995 then
 local c_alpha = string.format("%02X", math.floor(255 * geo.exp_t))
-parts[#parts + 1] = draw_speed_text(geo.sp_x + geo.collapsed_w * 0.5, cy, format_speed(cur_speed), fs, c_alpha, 1.0, 1.0)
+parts[#parts + 1] = draw_speed_text(geo.sp_x + geo.collapsed_w * 0.5, cy, format_speed(cur_speed), fs, c_alpha, sp_s, 1.0)
 end
 if geo.exp_t > 0.005 then
 local e_op = geo.exp_t
 for idx, spd in ipairs(SPEED_PRESETS) do
 local ix = geo.sp_x + geo.pad + (idx - 0.5) * geo.item_w
 local is_cur = math.abs(cur_speed - spd) < 0.01
-local is_hov = (S.hovered_speed_idx == idx)
+local ht = ease_out(S.sp_hp[idx] or 0)
 local is_clk = (S.ca[4] ~= nil and S.clicked_speed_idx == idx)
-local item_s = is_clk and ps[4] or 1.0
-if (is_hov or is_cur or is_clk) then
-local bw = (geo.item_w - 4 * scale) * item_s
-local bh = (geo.h - geo.pad * 2) * item_s
-local c_val = is_hov and 145 or 46
-local base_a = is_hov and 0x52 or 0x68
+local base_s = is_clk and ps[4] or 1.0
+local bg_s = base_s * lerp((is_cur or is_clk) and 1.0 or 0.86, 1.06, ht)
+local txt_s = base_s * lerp(1.0, 1.10, ht)
+if (ht > 0.01 or is_cur or is_clk) then
+local bw = (geo.item_w - 4 * scale) * bg_s
+local bh = (geo.h - geo.pad * 2) * bg_s
+local c_val = math.floor(lerp((is_cur or is_clk) and 46 or 24, 145, ht))
+local base_a = math.floor(lerp((is_cur or is_clk) and 0x68 or 0xFF, 0x56, ht))
 local final_a = math.floor(lerp(255, base_a, e_op))
+local bord = math.max(1.0, bh * 0.032)
+local ring_a = math.floor(lerp(255, math.floor(lerp(255, 0x65, ht)), e_op))
 parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)\p1\bord0\shad0\1c&H%02X%02X%02X&\1a&H%s&}%s{\p0}]],
-ix - bw * 0.5, cy - bh * 0.5, c_val, c_val, c_val,
+[[{\an7\pos(%.2f,%.2f)\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%02X%02X%02X&\1a&H%s&}%s{\p0}]],
+ix - bw * 0.5, cy - bh * 0.5, bord, mat_c.bord, scale_ass_alpha(string.format("%02X", ring_a)), c_val, c_val, c_val,
 scale_ass_alpha(string.format("%02X", final_a)), stadium_path(bw, bh)
 )
 end
-local txt_op = (is_cur or is_hov) and e_op or (e_op * 0.68)
+local txt_op = is_cur and e_op or lerp(e_op * 0.68, e_op, ht)
 local txt_a = string.format("%02X", math.floor(255 * (1.0 - txt_op)))
-parts[#parts + 1] = draw_speed_text(ix, cy, format_speed(spd), math.floor(12.5 * scale + 0.5), txt_a, item_s, 1.0)
+parts[#parts + 1] = draw_speed_text(ix, cy, format_speed(spd), math.floor(12.5 * scale + 0.5), txt_a, txt_s, 1.0)
 end
 end
 ui.res_x, ui.res_y = w, h
@@ -600,6 +617,7 @@ if S.ui_alpha <= 0.001 and S.target_alpha == 0.0 then
 S.ui_alpha, S.hovered_zone = 0.0, nil
 stop_vol_drag(); sync_click_binding(false)
 S.hp = { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+S.sp_hp = { 0, 0, 0, 0, 0 }
 S.vol_expand = 1.0; S.speed_expand = 0.0; S.hovered_speed_idx = nil
 stop_hover_animation(); stop_click_animation(); stop_fade_animation()
 elseif math.abs(S.ui_alpha - S.target_alpha) <= 0.001 then
