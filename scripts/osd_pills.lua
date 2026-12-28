@@ -103,6 +103,13 @@ local function draw_pill_icon(kind, cx, cy, s, alpha_hex)
             cx + ri, cy - k*ri, cx + k*ri, cy - ri, cx, cy - ri,
             cx - 0.6*s, cy - 2.8*s, cx + 0.6*s, cy - 2.8*s, cx + 0.6*s, cy + 0.5*s, cx - 0.6*s, cy + 0.5*s,
             cx - 0.4*s, cy - 0.5*s, cx + 2.4*s, cy - 0.5*s, cx + 2.4*s, cy + 0.6*s, cx - 0.4*s, cy + 0.6*s)
+    elseif kind == "play" then
+        path = string.format("m %.2f %.2f l %.2f %.2f %.2f %.2f c",
+            cx - 3.4*s, cy - 4.8*s, cx + 4.8*s, cy, cx - 3.4*s, cy + 4.8*s)
+    elseif kind == "pause" then
+        path = string.format("m %.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c m %.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c",
+            cx - 4.2*s, cy - 4.6*s, cx - 1.3*s, cy - 4.6*s, cx - 1.3*s, cy + 4.6*s, cx - 4.2*s, cy + 4.6*s,
+            cx + 1.3*s, cy - 4.6*s, cx + 4.2*s, cy - 4.6*s, cx + 4.2*s, cy + 4.6*s, cx + 1.3*s, cy + 4.6*s)
     end
     if path == "" then return "" end
     return string.format([[{\an7\pos(0,0)\p1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s{\p0}]], alpha_hex, path)
@@ -122,7 +129,9 @@ local function infer_pill_icon(lbl)
     elseif l:find("audio", 1, true) then return "aud"
     elseif l:find("speed", 1, true) then return "speed"
     elseif l:find("loop", 1, true) then return is_off and "loop_off" or "loop"
-    elseif l:find(" / ", 1, true) then return "time" end
+    elseif l:find(" / ", 1, true) then return "time"
+    elseif l == "paused" then return "pause"
+    elseif l == "playing" then return "play" end
     return nil
 end
 local function draw_pill(x, y, w, h, opacity, label, fs, icon_kind, align_mode, accent_col)
@@ -165,11 +174,28 @@ local function draw_pill(x, y, w, h, opacity, label, fs, icon_kind, align_mode, 
     end
     return bg .. "\n" .. string.format([[{\an5\pos(%.2f,%.2f)\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]], px + pw * 0.5, y + h * 0.5, TEXT_FONT, fs, accent_col or "FFFFFF", ta, esc_ass(label))
 end
+local LIST_FADE_IN, LIST_NUDGE_DUR = 0.16, 0.18
+local function get_list_op(st, now)
+    if not st then return 0 end
+    local elapsed = now - st.start
+    if elapsed >= LIST_HOLD + LIST_FADE then return 0 end
+    local fi = st.skip_fi and 1.0 or lerp(st.start_op or 0, 1.0, ease_in_out(clamp(elapsed / LIST_FADE_IN, 0, 1)))
+    return fi * (1.0 - ease_in_out(clamp((elapsed - LIST_HOLD) / LIST_FADE, 0, 1)))
+end
+local function get_list_y(st, now)
+    if not st then return 0 end
+    local nt = clamp((now - st.start) / LIST_NUDGE_DUR, 0, 1)
+    if nt >= 1 then return 0 end
+    local rem = 1 - nt
+    if st.is_toggle then
+        return (st.nudge_from or 0) * (rem * rem * rem) - 11.0 * math.sin(nt * math.pi * 2) * (rem * rem)
+    end
+    return -14.0 * (rem * rem * rem)
+end
 local function draw_track_list_card(w, h, scale, now, st)
     local elapsed = now - st.start
     if elapsed >= LIST_HOLD + LIST_FADE then return nil end
-    local fade_in = ease_out(clamp(elapsed / 0.22, 0, 1))
-    local op = fade_in * (1.0 - ease_in_out(clamp((elapsed - LIST_HOLD) / LIST_FADE, 0, 1)))
+    local op = get_list_op(st, now)
     if op <= 0.005 then return "" end
     local rows, max_vis, total = st.rows, 9, #st.rows
     local first_i, last_i = 1, total
@@ -180,7 +206,7 @@ local function draw_track_list_card(w, h, scale, now, st)
     local hdr_h, row_h, pad_x, pad_y = 30 * scale, 22 * scale, 16 * scale, 10 * scale
     local card_w = math.min(w * 0.78, 430 * scale)
     local card_h = hdr_h + (last_i - first_i + 1) * row_h + pad_y * 1.4
-    local cx, cy = (w - card_w) * 0.5, 22 * scale + lerp(-14 * scale, 0, fade_in)
+    local cx, cy = (w - card_w) * 0.5, 22 * scale + get_list_y(st, now) * scale
     local fa = string.format("%02X", math.floor(255 * (1.0 - (1.0 - 0x36 / 255.0) * op) + 0.5))
     local ra = string.format("%02X", math.floor(255 * (1.0 - (1.0 - 0x98 / 255.0) * op) + 0.5))
     local out = { string.format([[{\an7\pos(%.2f,%.2f)\p1\bord1.2\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]], cx, cy, mat_c.bord, ra, mat_c.bg, fa, rounded_rect_path(card_w, card_h, 14 * scale)) }
@@ -208,9 +234,9 @@ local function render()
     local scale, now, parts = get_scale(w, h), mp.get_time(), {}
     if seek_state then
         local el = now - seek_state.start
-        if el >= SEEK_DUR then seek_state = nil else
-            local fi = ease_out(clamp(el / 0.28, 0, 1))
-            local op = fi * (1.0 - ease_in_out(clamp((el - (SEEK_DUR - 0.30)) / 0.30, 0, 1)))
+        if el >= STATUS_HOLD + STATUS_FADE then seek_state = nil else
+            local fi = seek_state.skip_fi and 1.0 or ease_out(clamp(el / 0.28, 0, 1))
+            local op = fi * (1.0 - ease_in_out(clamp((el - STATUS_HOLD) / STATUS_FADE, 0, 1)))
             local txt = (seek_state.dir > 0 and "+" or "-") .. tostring(math.abs(seek_state.total)) .. "s"
             local ph, pw = 42 * scale, math.max(76, #txt * 9.5 + 34) * scale
             parts[#parts + 1] = draw_pill((seek_state.dir > 0) and (w - 54 * scale - pw) or (54 * scale), (h - ph) * 0.5, pw, ph, op, txt, math.floor(15 * scale + 0.5), nil, (seek_state.dir > 0) and "right" or "left")
@@ -220,9 +246,9 @@ local function render()
     elseif status_state then
         local el = now - status_state.start
         if el >= STATUS_HOLD + STATUS_FADE then status_state = nil else
-            local fi = ease_out(clamp(el / 0.28, 0, 1)); local op = fi * (1.0 - ease_in_out(clamp((el - STATUS_HOLD) / STATUS_FADE, 0, 1)))
+            local fi = status_state.skip_fi and 1.0 or ease_out(clamp(el / 0.28, 0, 1)); local op = fi * (1.0 - ease_in_out(clamp((el - STATUS_HOLD) / STATUS_FADE, 0, 1)))
             local txt, ph = status_state.text, 38 * scale; local pw = math.max(96, #txt * 7.2 + 32) * scale
-            parts[#parts + 1] = draw_pill((w - pw) * 0.5, 22 * scale + lerp(-24 * scale, 0, fi), pw, ph, op, txt, math.floor(13 * scale + 0.5), nil, nil, status_state.col)
+            parts[#parts + 1] = draw_pill((w - pw) * 0.5, 22 * scale, pw, ph, op, txt, math.floor(13 * scale + 0.5), nil, nil, status_state.col)
         end
     end
     local nd = table.concat(parts, "\n")
@@ -239,14 +265,19 @@ local function ensure_anim()
         end
     end)
 end
-local function show_status_pill(text, force, col)
+local function show_status_pill(text, force, col, sync_now)
     if (not initialized and not force) or not text or text == "" then return end
-    local now = mp.get_time()
-    local keep_start = (status_state and (now - status_state.start) < STATUS_HOLD) and (now - 0.28) or now
-    status_state = { text = text, start = keep_start, col = (col and col ~= "") and col or nil }; render(); ensure_anim()
+    local now = sync_now or mp.get_time()
+    local keep_fi = (status_state and (now - status_state.start) < STATUS_HOLD) or false
+    status_state = { text = text, start = now, skip_fi = keep_fi, col = (col and col ~= "") and col or nil }; render(); ensure_anim()
 end
 local function show_track_list_pill(kind)
     if not initialized or mp.get_property_bool("user-data/menu-open", false) then return end
+    local now = mp.get_time()
+    local cur_op = get_list_op(list_state, now)
+    local is_toggle = cur_op > 0.02
+    local keep_fi = cur_op >= 0.995
+    local cur_y = is_toggle and clamp(get_list_y(list_state, now), -14, 6) or 0
     local rows, active_idx = {}, 1
     if kind == "sub" then
         local cur_sid, vis = tostring(mp.get_property("sid", "no")), mp.get_property_bool("sub-visibility", true)
@@ -264,7 +295,7 @@ local function show_track_list_pill(kind)
                 if act then active_idx = #rows end
             end
         end
-        list_state = { header = "Available Subtitle Tracks", counter = is_off and "Off" or string.format("%d / %d", active_idx - 1, n), rows = rows, active_idx = active_idx, start = mp.get_time() }
+        list_state = { header = "Available Subtitle Tracks", counter = is_off and "Off" or string.format("%d / %d", active_idx - 1, n), rows = rows, active_idx = active_idx, start = now, start_op = cur_op, skip_fi = keep_fi, is_toggle = is_toggle, nudge_from = cur_y }
     else
         local cur_aid, muted = tostring(mp.get_property("aid", "no")), mp.get_property_bool("mute", false)
         local is_off = (cur_aid == "no" or cur_aid == "false" or muted)
@@ -283,17 +314,17 @@ local function show_track_list_pill(kind)
             end
         end
         if #rows == 0 then rows = { { label = "No audio tracks", meta = "", active = true } } end
-        list_state = { header = "Available Audio Tracks", counter = is_off and "Off" or string.format("%d / %d", active_idx - 1, n), rows = rows, active_idx = active_idx, start = mp.get_time() }
+        list_state = { header = "Available Audio Tracks", counter = is_off and "Off" or string.format("%d / %d", active_idx - 1, n), rows = rows, active_idx = active_idx, start = now, start_op = cur_op, skip_fi = keep_fi, is_toggle = is_toggle, nudge_from = cur_y }
     end
     status_state = nil; render(); ensure_anim()
 end
 local function show_seek_pill(sec)
     local n = tonumber(sec) or 0; if n == 0 then return end
     local dir, now = (n > 0) and 1 or -1, mp.get_time()
-    if seek_state and seek_state.dir == dir and (now - seek_state.start) < 0.42 then seek_state.total = seek_state.total + math.abs(n); seek_state.start = now
-    else seek_state = { dir = dir, total = math.abs(n), start = now } end
+    if seek_state and seek_state.dir == dir and (now - seek_state.start) < 0.42 then seek_state.total = seek_state.total + math.abs(n); seek_state.start = now; seek_state.skip_fi = true
+    else seek_state = { dir = dir, total = math.abs(n), start = now, skip_fi = false } end
     local dur = mp.get_property_number("duration", 0) or 0
-    if dur > 0 then local pos = clamp((mp.get_property_number("time-pos", 0) or 0) + n, 0, dur); list_state = nil; show_status_pill(fmt_ts(pos) .. " / " .. fmt_ts(dur), true) end
+    if dur > 0 then local pos = clamp((mp.get_property_number("time-pos", 0) or 0) + n, 0, dur); list_state = nil; show_status_pill(fmt_ts(pos) .. " / " .. fmt_ts(dur), true, nil, now) end
     render(); ensure_anim()
 end
 mp.register_script_message("osd-seek-pill", show_seek_pill)
@@ -305,6 +336,7 @@ mp.observe_property("sid", "string", function() show_track_list_pill("sub") end)
 mp.observe_property("sub-visibility", "bool", function(_, v) if v ~= nil then list_state = nil; show_status_pill(v and "Subtitles  \194\183  On" or "Subtitles  \194\183  Off") end end)
 mp.observe_property("aid", "string", function() show_track_list_pill("audio") end)
 mp.observe_property("loop-file", "string", function(_, l) if l ~= nil then list_state = nil; show_status_pill(l == "inf" and "Loop File  \194\183  On" or "Loop File  \194\183  Off") end end)
+mp.observe_property("pause", "bool", function(_, p) if p ~= nil then list_state = nil; show_status_pill(p and "Paused" or "Playing") end end)
 mp.observe_property("user-data/matugen-theme", "bool", function() sync_mat_hud(true); render() end)
 mp.add_periodic_timer(1.5, function() if mp.get_property_bool("user-data/matugen-theme", false) then local oa = mat_c.acc; sync_mat_hud(false); if mat_c.acc ~= oa then render() end end end)
 mp.register_event("file-loaded", function() initialized = false; mp.add_timeout(0.25, function() initialized = true end) end)

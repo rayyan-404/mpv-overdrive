@@ -159,12 +159,12 @@ end
 
 local function draw_pill_bg(x, y, w, h, hover_t, press_s)
     local t = ease_out(hover_t or 0)
-    local s = press_s or 1.0
+    local s = lerp(1.0, 1.06, t) * (press_s or 1.0)
     local sw, sh = w * s, h * s
     local sx, sy = x + (w - sw) * 0.5, y + (h - sh) * 0.5
     local c_val = math.floor(lerp(11, 145, t))
     local fill_color = (t <= 0.02) and mat_c.bg or string.format("%02X%02X%02X", c_val, c_val, c_val)
-    local fill_alpha = string.format("%02X", math.floor(lerp(0x54, 0x56, t)))
+    local fill_alpha = string.format("%02X", math.floor(lerp(0x72, 0x56, t)))
     local bord = math.max(1.1, sh * 0.032)
     local ring_alpha = string.format("%02X", math.floor(lerp(0xA8, 0x65, t)))
     return string.format(
@@ -194,7 +194,7 @@ local function draw_win_btn_hover(cx, cy, slot_w, h, hover_t, press_s, is_close)
     end
 
     local pad = math.max(3, h * 0.11)
-    local d = (h - pad * 2) * (press_s or 1.0)
+    local d = (h - pad * 2) * lerp(0.82, 1.06, t) * (press_s or 1.0)
     local x = cx - d * 0.5
     local y = cy - d * 0.5
 
@@ -209,10 +209,12 @@ local function draw_win_btn_hover(cx, cy, slot_w, h, hover_t, press_s, is_close)
         fill_color = string.format("%02X%02X%02X", c_val, c_val, c_val)
     end
 
+    local bord = math.max(1.1, d * 0.032)
+    local ring_alpha = math.floor(lerp(0xFF, 0x65, t))
     local alpha_val = math.floor(lerp(0xFF, is_close and 0x38 or 0x56, t))
     return string.format(
-        [[{\an7\pos(%.2f,%.2f)\p1\bord0\shad0\1c&H%s&\1a&H%s&}%s{\p0}]],
-        x, y, fill_color, scale_ass_alpha(string.format("%02X", alpha_val)), stadium_path(d, d)
+        [[{\an7\pos(%.2f,%.2f)\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
+        x, y, bord, mat_c.bord, scale_ass_alpha(string.format("%02X", ring_alpha)), fill_color, scale_ass_alpha(string.format("%02X", alpha_val)), stadium_path(d, d)
     )
 end
 
@@ -379,16 +381,17 @@ render = function()
     local ps4 = 1.0 - 0.095 * press_curve(ct4)
     local ps5 = 1.0 - 0.095 * press_curve(ct5)
     local ps6 = 1.0 - 0.095 * press_curve(ct6)
-    local s4 = scale * ps4
+    local ts1 = s1 * lerp(1.0, 1.08, ease_out(hp1))
+    local s4 = scale * ps4 * lerp(1.0, 1.12, ease_out(hp4))
     local s5 = scale * ps5
-    local s6 = scale * ps6
+    local s6 = scale * ps6 * lerp(1.0, 1.12, ease_out(hp6))
     local ps7 = 1.0 - 0.085 * press_curve(ct7)
-    local s7 = scale * ps7
+    local s7 = scale * ps7 * lerp(1.0, 1.12, ease_out(hp7))
 
     local fs = math.floor(14 * scale + 0.5)
     local cy = geo.y0 + geo.h * 0.5
 
-    local output={show_info_pill and draw_pill_bg(geo.p1_x,geo.y0,geo.p1_w,geo.h,hp1,s1) or "",show_info_pill and draw_label(geo.p1_x+geo.p1_w*0.5,cy,geo.info_txt,math.floor(13*scale+0.5),false,s1) or "",draw_pill_bg(geo.win_x,geo.y0,geo.win_w,geo.h,0,1.0),draw_win_btn_hover(geo.z4_cx,cy,geo.btn_slot,geo.h,hp4,ps4,false),draw_win_btn_hover(geo.z6_cx,cy,geo.btn_slot,geo.h,hp6,ps6,true),draw_min_icon(geo.z4_cx,cy,s4),draw_close_icon(geo.z6_cx,cy,s6),draw_pill_bg(geo.pip_x,geo.y0,geo.pip_d,geo.h,hp7,ps7),draw_pip_icon(geo.pip_x+geo.pip_d*0.5,cy,s7)}
+    local output={show_info_pill and draw_pill_bg(geo.p1_x,geo.y0,geo.p1_w,geo.h,hp1,s1) or "",show_info_pill and draw_label(geo.p1_x+geo.p1_w*0.5,cy,geo.info_txt,math.floor(13*scale+0.5),false,ts1) or "",draw_pill_bg(geo.win_x,geo.y0,geo.win_w,geo.h,0,1.0),draw_win_btn_hover(geo.z4_cx,cy,geo.btn_slot,geo.h,hp4,ps4,false),draw_win_btn_hover(geo.z6_cx,cy,geo.btn_slot,geo.h,hp6,ps6,true),draw_min_icon(geo.z4_cx,cy,s4),draw_close_icon(geo.z6_cx,cy,s6),draw_pill_bg(geo.pip_x,geo.y0,geo.pip_d,geo.h,hp7,ps7),draw_pip_icon(geo.pip_x+geo.pip_d*0.5,cy,s7)}
     ui.res_x, ui.res_y = w, h
     ui.data = table.concat(output, "\n")
     ui:update()
@@ -450,12 +453,8 @@ local function show_controls()
 end
 
 local function hit_test(mx,my,w,scale) local geo=compute_layout(w,scale); if my<geo.y0 or my>geo.y0+geo.h then return nil,nil end; if show_info_pill and mx>=geo.p1_x and mx<=geo.p1_x+geo.p1_w then return 1,nil end; if mx>=geo.pip_x and mx<=geo.pip_x+geo.pip_d then return 7,nil end; if mx>=geo.win_x and mx<=geo.win_x+geo.win_w then return (mx < geo.win_x + geo.win_w * 0.5) and 4 or 6, nil end; return nil,nil end
-local last_tb_mm = 0
 local function on_mouse_move()
     if mp.get_property_bool("user-data/menu-open", false) then return end
-    local now = mp.get_time()
-    if now - last_tb_mm < 0.025 then return end
-    last_tb_mm = now
     local mx, my = mp.get_mouse_pos()
     local w, h = mp.get_osd_size()
     if mx and my and w and h and w > 0 and h > 0 then

@@ -87,7 +87,7 @@ local SUB_COLORS = {
 local ui = mp.create_osd_overlay("ass-events")
 ui.z = 20
 
-local is_open, hw_guide_open, sh_guide_open = false, false, false
+local is_open, hw_guide_open, sh_guide_open, aud_guide_open = false, false, false, false
 mp.set_property_bool("user-data/menu-open", false)
 
 local anim_t = 0.0
@@ -103,8 +103,8 @@ local hovered_pill = 1
 local hover_close, logo_surge_t, logo_quote_idx = 0.0, -10.0, 0
 local logo_hold_start, logo_charged, logo_hamon_t = nil, false, -10.0
 local about_upd_state = "idle"
-local OVERDRIVE_VER = "V1.0.0-Plumcake"
-local OVERDRIVE_URL = "https://github.com"
+local OVERDRIVE_VER = "V1.1.0-HotSnow"
+local OVERDRIVE_URL = "https://github.com/rayyan-404/mpv-overdrive"
 local LOGO_QUOTES = {
     { "SUNLIGHT YELLOW OVERDRIVE!!!", "0AD6FF", "0066AA" },
     { "HAMON OVERDRIVE!!!",           "18B8FF", "005599" },
@@ -120,6 +120,33 @@ local function lerp_bgr(c1, c2, u)
 end
 local hl_y, hl_h = nil, nil
 local hl_alpha = 0.0
+local hp_row, hp_pill, hp_hdr = {}, {}, {}
+local function get_hp(tbl, key)
+    return tbl[key] or 0.0
+end
+local function step_hp(tbl, active_key, dt, speed)
+    local changed = false
+    local k = 1.0 - math.exp(-dt * speed)
+    for id, val in pairs(tbl) do
+        local tgt = (id == active_key) and 1.0 or 0.0
+        local nv = val + (tgt - val) * k
+        if math.abs(nv - tgt) < 0.005 then
+            nv = tgt
+        else
+            changed = true
+        end
+        if nv <= 0.005 and tgt == 0.0 then
+            tbl[id] = nil
+        else
+            tbl[id] = nv
+        end
+    end
+    if active_key ~= nil and tbl[active_key] == nil then
+        tbl[active_key] = 0.001
+        changed = true
+    end
+    return changed
+end
 local scroll_y = 0.0
 local target_scroll_y = 0.0
 local key_bound = false
@@ -326,6 +353,74 @@ local function escape_ass(str)
     return tostring(str or ""):gsub(lb, bs .. lb):gsub(rb, bs .. rb)
 end
 
+local PUI = {}
+function PUI.lerp_alpha(a1, a2, u)
+    u = clamp(u, 0, 1)
+    local v1 = tonumber(a1 or "00", 16) or 0
+    local v2 = tonumber(a2 or "00", 16) or 0
+    return string.format("%02X", math.floor(v1 + (v2 - v1) * u + 0.5))
+end
+
+function PUI.draw_pill_glow(x, y, w, h, ht, color_hex, row_p, clip_tag, is_strong)
+    if ht <= 0.01 then return nil end
+    local glow_a = PUI.lerp_alpha("FF", is_strong and "62" or "A4", ht)
+    return string.format(
+        [[{\an7\pos(%.2f,%.2f)%s\p1\bord1.8\blur2.4\shad0\3c&H%s&\3a&H%s&\1a&HFF&}%s{\p0}]],
+        x, y, clip_tag or "", color_hex, scale_alpha(glow_a, row_p), stadium_path(w, h)
+    )
+end
+
+function PUI.pill_hover_style(ht, is_active, is_kb)
+    ht = clamp(ht or 0, 0, 1)
+    if is_active then
+        local fill_c = lerp_bgr(mat_pal.acc, "FFFFFF", ht * 0.28)
+        local fill_a = PUI.lerp_alpha("16", "04", ht)
+        local bord_c = lerp_bgr(is_kb and "FFFFFF" or "D4D4D4", "FFFFFF", ht)
+        local bord_a = PUI.lerp_alpha("28", "00", ht)
+        local bord_w = lerp(1.1, is_kb and 1.85 or 1.55, ht)
+        return fill_c, fill_a, bord_c, bord_a, bord_w, mat_pal.acc_txt
+    end
+    local tgt_fill = is_kb and "484848" or "585858"
+    local tgt_fa   = is_kb and "36" or "30"
+    local tgt_ba   = is_kb and "00" or "18"
+    local tgt_bw   = is_kb and 1.85 or 1.55
+    return lerp_bgr("1C1C1C", tgt_fill, ht),
+           PUI.lerp_alpha("48", tgt_fa, ht),
+           lerp_bgr("D4D4D4", "FFFFFF", ht),
+           PUI.lerp_alpha("95", tgt_ba, ht),
+           lerp(1.1, tgt_bw, ht),
+           mat_pal.txt
+end
+
+function PUI.append_segmented_switch(parts, sr, ht, sw_on, labels, is_kb, pill_fs, scale, row_p, clip_tag)
+    local g = PUI.draw_pill_glow(sr.x, sr.y, sr.w, sr.h, ht, "FFFFFF", row_p, clip_tag, is_kb)
+    if g then parts[#parts + 1] = g end
+    local fill_c, fill_a, bord_c, bord_a, bord_w = PUI.pill_hover_style(ht, false, is_kb)
+    parts[#parts + 1] = string.format(
+        [[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
+        sr.x, sr.y, clip_tag, bord_w, bord_c, scale_alpha(bord_a, row_p), fill_c, scale_alpha(fill_a, row_p), stadium_path(sr.w, sr.h)
+    )
+    local half_w = sr.w * 0.5
+    local pad = 2 * scale
+    local thumb_x = sr.x + (sw_on and half_w or 0)
+    local thumb_c = sw_on and lerp_bgr(mat_pal.acc, "FFFFFF", ht * 0.28) or "FFFFFF"
+    local thumb_a = sw_on and PUI.lerp_alpha("10", "04", ht) or PUI.lerp_alpha("B4", "96", ht)
+    parts[#parts + 1] = string.format(
+        [[{\an7\pos(%.2f,%.2f)%s\p1\bord0\shad0\1c&H%s&\1a&H%s&}%s{\p0}]],
+        thumb_x + pad, sr.y + pad, clip_tag, thumb_c, scale_alpha(thumb_a, row_p), stadium_path(half_w - pad * 2, sr.h - pad * 2)
+    )
+    parts[#parts + 1] = string.format(
+        [[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
+        sr.x + half_w * 0.5, sr.y + sr.h * 0.5, clip_tag, TEXT_FONT, pill_fs,
+        sw_on and "D4D4D4" or "FFFFFF", scale_alpha(sw_on and PUI.lerp_alpha("78", "50", ht) or "08", row_p), escape_ass(labels[1])
+    )
+    parts[#parts + 1] = string.format(
+        [[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
+        sr.x + half_w * 1.5, sr.y + sr.h * 0.5, clip_tag, TEXT_FONT, pill_fs,
+        sw_on and mat_pal.acc_txt or "D4D4D4", scale_alpha(sw_on and "00" or PUI.lerp_alpha("78", "50", ht), row_p), escape_ass(labels[2])
+    )
+end
+
 -- ==========================================
 -- PURE-VECTOR MENU ICONS (\p1)
 -- ==========================================
@@ -393,12 +488,22 @@ local function draw_row_icon(id, cx, cy, s, alpha_hex, mult, clip_tag)
         local arr = string.format("m %.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c", cx - 2.5 * s, cy + 2.5 * s, cx + 0.5 * s, cy - 2.5 * s, cx + 2.5 * s, cy + 2.5 * s, cx, cy + 1.2 * s)
         return vec_icon(table.concat({ o, i, arr }, " "), alpha_hex, mult, clip_tag)
     elseif id == "tools" then
-        local head = rounded_rect_cw(cx - 5.8*s, cy - 5.4*s, cx + 4.6*s, cy - 2.2*s, 1.0*s)
-        local claw = string.format("m %.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c",
-            cx + 4.0*s, cy - 5.2*s, cx + 6.4*s, cy - 3.6*s, cx + 5.6*s, cy - 1.6*s, cx + 3.8*s, cy - 2.4*s)
-        local neck = rounded_rect_cw(cx - 1.8*s, cy - 2.4*s, cx + 0.6*s, cy - 0.8*s, 0.4*s)
-        local grip = rounded_rect_cw(cx - 1.5*s, cy - 1.0*s, cx + 0.3*s, cy + 5.8*s, 0.9*s)
-        return vec_icon(table.concat({ head, claw, neck, grip }, " "), alpha_hex, mult, clip_tag)
+        local r_tip, r_root, r_in = 6.2 * s, 4.5 * s, 2.4 * s
+        local n, step = 8, math.pi * 0.25
+        local hw_r, hw_t = 0.19, 0.125
+        local pts = {}
+        for i = 0, n - 1 do
+            local a = i * step
+            local a1, a2, a3, a4, a5 = a - hw_r, a - hw_t, a + hw_t, a + hw_r, a + step * 0.5
+            pts[#pts + 1] = string.format("%s %.2f %.2f", (i == 0) and "m" or "l", cx + r_root * math.cos(a1), cy + r_root * math.sin(a1))
+            pts[#pts + 1] = string.format("l %.2f %.2f", cx + r_tip * math.cos(a2), cy + r_tip * math.sin(a2))
+            pts[#pts + 1] = string.format("l %.2f %.2f", cx + r_tip * math.cos(a3), cy + r_tip * math.sin(a3))
+            pts[#pts + 1] = string.format("l %.2f %.2f", cx + r_root * math.cos(a4), cy + r_root * math.sin(a4))
+            pts[#pts + 1] = string.format("l %.2f %.2f", cx + r_root * math.cos(a5), cy + r_root * math.sin(a5))
+        end
+        local gear = table.concat(pts, " ") .. " c"
+        local hole = rounded_rect_ccw(cx - r_in, cy - r_in, cx + r_in, cy + r_in, r_in)
+        return vec_icon(gear .. " " .. hole, alpha_hex, mult, clip_tag)
     elseif id == "bookmarks" then
         local w, h = 4.6 * s, 6.0 * s
         local outer = string.format("m %.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f c", cx - w, cy - h, cx + w, cy - h, cx + w, cy + h, cx, cy + 2.4 * s, cx - w, cy + h)
@@ -868,16 +973,25 @@ local even_on = has_af("dynaudnorm")
 local stereo_on = is_stereo_downmix()
 local quiet_on = has_af("acompressor")
 local delay = mp.get_property_number("audio-delay", 0) or 0
-return {
+local items = {
 { id = "aud_even", icon = "eq_bars", label = "Even volume", switch = { "OFF", "ON" }, switch_right = even_on, toggle_id = even_on and "aud_even_off" or "aud_even_on" },
 { id = "aud_stereo", icon = "stereo_ch", label = "Downmix to stereo", switch = { "OFF", "ON" }, switch_right = stereo_on, toggle_id = stereo_on and "aud_stereo_off" or "aud_stereo_on" },
 { id = "aud_quiet", icon = "compress", label = "Quiet loud sounds", switch = { "OFF", "ON" }, switch_right = quiet_on, toggle_id = quiet_on and "aud_quiet_off" or "aud_quiet_on" },
-{ id = "aud_delay", icon = "clock", label = "Audio Delay", value = string.format("%+.1fs", delay), tall = true, pills = {
+{ id = "toggle_aud_guide", custom_h = 24, guide_toggle = true, guide_open = aud_guide_open, label = "Audio guide" },
+}
+if aud_guide_open then
+items[#items + 1] = { id = "noop", custom_h = 111, guide_lines = {
+{ "Even volume", "Boosts quiet speech so volume stays more steady." },
+{ "Downmix to stereo", "Mixes surround into 2ch for headphones or speakers." },
+{ "Quiet loud sounds", "Softens loud peaks & explosions — great at night." },
+}}
+end
+items[#items + 1] = { id = "aud_delay", icon = "clock", label = "Audio Delay", value = string.format("%+.1fs", delay), tall = true, pills = {
 { id = "aud_delay_down", text = "-0.1s" },
 { id = "aud_delay_reset", text = "Reset" },
 { id = "aud_delay_up", text = "+0.1s" },
-}},
-}
+}}
+return items
 end
 local function format_ts(sec)
     if not sec or sec < 0 then sec = 0 end
@@ -941,7 +1055,7 @@ local function get_video_items()
             { id = "dec_vaapi",  text = "VAAPI",      active = (is_hw and hw_cfg == "vaapi"),      disabled = not is_hw },
             { id = "dec_nvdec",  text = "NVDEC-Copy", active = (is_hw and hw_cfg == "nvdec-copy"), disabled = not is_hw },
         }},
-        { id = "toggle_hw_guide", custom_h = 20, guide_toggle = true, guide_open = hw_guide_open, label = "Decoder guide" },
+        { id = "toggle_hw_guide", custom_h = 24, guide_toggle = true, guide_open = hw_guide_open, label = "Decoder guide" },
         hw_guide_open and { id = "noop", custom_h = 144, guide_lines = {
             { "Auto (auto-safe)", "Safest default — picks the best decoder automatically." },
             { "Vulkan", "Best for AMD/Intel/NVIDIA on Wayland (zero-copy)." },
@@ -954,7 +1068,7 @@ local function get_video_items()
             { id = "sh_artcnn",  text = "ArtCNN",       active = (sh_lbl == "ArtCNN") },
             { id = "sh_cinema",  text = "Cinema Clean", active = (sh_lbl == "Cinema Clean") },
         }},
-        { id = "toggle_sh_guide", custom_h = 20, guide_toggle = true, guide_open = sh_guide_open, label = "Shader guide" },
+        { id = "toggle_sh_guide", custom_h = 24, guide_toggle = true, guide_open = sh_guide_open, label = "Shader guide" },
         sh_guide_open and { id = "noop", custom_h = 144, guide_lines = {
             { "Off", "Native untouched video — best for sharp 4K HDR." },
             { "Anime4K", "Crisp line-art sharpening — best for 720p/1080p anime." },
@@ -1578,11 +1692,22 @@ elseif page == "aud_settings" then return get_aud_settings_items()
     elseif page == "screenshot_page" then return get_screenshot_items()
     elseif page == "bookmarks" then return get_bookmarks_items()
     elseif page == "about" then
-        local u_lbl = (about_upd_state == "checking") and "Checking for updates..." or ((about_upd_state == "latest") and ("Up to date  (" .. OVERDRIVE_VER .. ")") or "Check for Updates")
+        local u_lbl = "Check for Updates"
+        if about_upd_state == "checking" then
+            u_lbl = "Checking for updates..."
+        elseif about_upd_state == "latest" then
+            u_lbl = "Up to date  (" .. OVERDRIVE_VER .. ")"
+        elseif about_upd_state == "available" then
+            u_lbl = "Update: " .. (PUI.latest_tag or "New") .. "  (Open)"
+        elseif about_upd_state == "no_release" then
+            u_lbl = "No releases published yet"
+        elseif about_upd_state == "error" then
+            u_lbl = "Check failed  (Retry)"
+        end
         return {
             { id = "about_hero", custom_h = 112 },
             { id = "about_btns", custom_h = 76, cols = 1, pills = {
-                { id = "about_check_upd", text = u_lbl, active = (about_upd_state == "latest") },
+                { id = "about_check_upd", text = u_lbl, active = (about_upd_state == "latest" or about_upd_state == "available") },
                 { id = "about_open_gh",   text = "Open Overdrive GitHub Page" },
             }},
             { id = "about_credit", custom_h = 46 },
@@ -1595,16 +1720,16 @@ local dec_lbl = (hw and hw ~= "no" and hw ~= "") and ("HW (" .. hw .. ")") or "S
 return {
 {
 id = "subtitles", label = "Subtitles", value = get_sub_summary(), tall = true,
+header_switch = { "OFF", "ON" }, switch_right = sub_on, toggle_id = "sub_toggle",
 pills = {
-{ id = "sub_toggle", text = sub_on and "ON" or "OFF", active = sub_on, compact = true },
 { id = "sub_tracks", text = "Tracks" },
 { id = "sub_settings", text = "Settings" },
 },
 },
 {
 id = "audio", label = "Audio", value = get_audio_summary(), tall = true, divider = true,
+header_switch = { "OFF", "ON" }, switch_right = aud_on, toggle_id = "aud_toggle",
 pills = {
-{ id = "aud_toggle", text = aud_on and "ON" or "OFF", active = aud_on, compact = true },
 { id = "aud_tracks", text = "Tracks" },
 { id = "aud_settings", text = "Settings" },
 },
@@ -1787,6 +1912,14 @@ local function get_inline_switch_rect(rx, ry, row_w, row_h, scale)
     return { x = px, y = py, w = pw, h = ph }
 end
 
+local function get_header_switch_rect(rx, ry, row_w, scale)
+    local pw = math.floor(84 * scale + 0.5)
+    local ph = math.floor(26 * scale + 0.5)
+    local px = math.floor(rx + row_w - 12 * scale - pw + 0.5)
+    local py = math.floor(ry + 18 * scale - ph * 0.5 + 0.5)
+    return { x = px, y = py, w = pw, h = ph }
+end
+
 local function get_inline_toggle_rect(rx, ry, row_w, row_h, scale)
     local pw = math.floor(54 * scale + 0.5)
     local ph = math.floor(26 * scale + 0.5)
@@ -1879,14 +2012,17 @@ parts[#parts + 1] = string.format([[{\an7\pos(0,0)\p1\bord0\shad0\1c&H000000&\1a
 parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)\p1\bord1.2\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]], geo.dx, geo.dy, mat_pal.bord, scale_alpha(matugen_enabled and "35" or "96", p), mat_pal.bg, scale_alpha(matugen_enabled and "14" or "24", p), rounded_rect_path(geo.dw, geo.dh, 16 * scale))
 local title_x = geo.dx + geo.pad_x
 if current_page ~= "root" then
-if hovered_row == -1 then
+local b_ht = get_hp(hp_hdr, -1)
+if b_ht > 0.01 then
+local bd = geo.close_d * lerp(0.82, 1.06, b_ht)
 parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H28&\1c&H919191&\1a&H56&}%s{\p0}]],
-geo.back_cx - geo.close_d * 0.5, geo.close_cy - geo.close_d * 0.5,
-stadium_path(geo.close_d, geo.close_d)
+[[{\an7\pos(%.2f,%.2f)\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H%s&\1c&H919191&\1a&H%s&}%s{\p0}]],
+geo.back_cx - bd * 0.5, geo.close_cy - bd * 0.5,
+scale_alpha("28", b_ht * p), scale_alpha("56", b_ht * p),
+stadium_path(bd, bd)
 )
 end
-parts[#parts + 1] = draw_chevron_left(geo.back_cx - 1.5 * scale, geo.header_y, scale * 1.15, "00", p)
+parts[#parts + 1] = draw_chevron_left(geo.back_cx - 1.5 * scale, geo.header_y, scale * 1.15 * lerp(1.0, 1.12, b_ht), "00", p)
 title_x = geo.dx + geo.pad_x + 32 * scale
 end
 if current_page == "root" then
@@ -1920,7 +2056,7 @@ if current_page == "root" then
     local bba = (surging or is_lhov or charging) and "38" or "98"
     local jitter = charging and (math.sin(now_t * (38 + charge_prog * 45)) * (0.5 + charge_prog * 2.4) * scale) or (hamon_active and math.sin(hamon_el * 60) * 2.8 * sp * scale or 0)
     local nx = (is_lhov and 1.2 or 0.0) * scale + jitter
-    local bgc = (surging or charge_prog > 0.85) and elem_c or (is_lhov and "18B8FF" or "0000FF")
+    local bgc = (surging or charge_prog > 0.85) and elem_c or (is_lhov and "18B8FF" or mat_pal.acc)
     parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)\p1\bord1.3\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]], title_x, oy, obc, scale_alpha(oba, p), ofc, scale_alpha(ofa, p), rounded_rect_path(ow + math.max(0, nx), oh, 11 * scale))
     if charging then
         local inner_x, inner_y = title_x + 2 * scale, oy + 2 * scale
@@ -1942,22 +2078,28 @@ if current_page == "root" then
 else
     parts[#parts + 1] = string.format([[{\an4\pos(%.2f,%.2f)\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]], title_x, geo.header_y, TEXT_FONT, math.floor(17 * scale + 0.5), scale_alpha("00", p), get_page_title(current_page))
 end
-if hovered_row == 0 then
+local c_ht = get_hp(hp_hdr, 0)
+if c_ht > 0.01 then
+local cd = geo.close_d * lerp(0.82, 1.06, c_ht)
 parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H28&\1c&H919191&\1a&H56&}%s{\p0}]],
-geo.close_cx - geo.close_d * 0.5, geo.close_cy - geo.close_d * 0.5,
-stadium_path(geo.close_d, geo.close_d)
+[[{\an7\pos(%.2f,%.2f)\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H%s&\1c&H919191&\1a&H%s&}%s{\p0}]],
+geo.close_cx - cd * 0.5, geo.close_cy - cd * 0.5,
+scale_alpha("28", c_ht * p), scale_alpha("56", c_ht * p),
+stadium_path(cd, cd)
 )
 end
-if hovered_row == -2 then
+local e_ht = get_hp(hp_hdr, -2)
+if e_ht > 0.01 then
+local ed = geo.close_d * lerp(0.82, 1.06, e_ht)
 parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H28&\1c&H919191&\1a&H56&}%s{\p0}]],
-geo.exp_cx - geo.close_d * 0.5, geo.close_cy - geo.close_d * 0.5,
-stadium_path(geo.close_d, geo.close_d)
+[[{\an7\pos(%.2f,%.2f)\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H%s&\1c&H919191&\1a&H%s&}%s{\p0}]],
+geo.exp_cx - ed * 0.5, geo.close_cy - ed * 0.5,
+scale_alpha("28", e_ht * p), scale_alpha("56", e_ht * p),
+stadium_path(ed, ed)
 )
 end
-parts[#parts + 1] = draw_expand_icon(geo.exp_cx, geo.close_cy, scale, drawer_expanded, p)
-parts[#parts + 1] = draw_close_x(geo.close_cx, geo.close_cy, scale, p)
+parts[#parts + 1] = draw_expand_icon(geo.exp_cx, geo.close_cy, scale * lerp(1.0, 1.12, e_ht), drawer_expanded, p)
+parts[#parts + 1] = draw_close_x(geo.close_cx, geo.close_cy, scale * lerp(1.0, 1.12, c_ht), p)
 local items = (#cached_items > 0) and cached_items or get_page_items(current_page)
 local max_s, total_h = get_max_scroll(items, geo)
 scroll_y = clamp(scroll_y, 0, max_s)
@@ -1985,8 +2127,13 @@ end
 local cur_item = (hovered_row and hovered_row >= 1) and items[hovered_row] or nil
 local hr = (hovered_row and hovered_row >= 1) and rects[hovered_row] or nil
 if cur_item and cur_item.id ~= "about_credit" and cur_item.id ~= "about_hero" and cur_item.id ~= "sub_font_preview" and not cur_item.guide_toggle and not cur_item.guide_lines and not cur_item.zoom_slider and not cur_item.pills and not cur_item.toggle and not cur_item.switch and not cur_item.stepper and not cur_item.seekbar and not cur_item.disabled and hr and hr.y >= geo.list_y - 2 and hr.y + hr.h <= geo.list_bottom + 2 then
+    local rht = get_hp(hp_row, hovered_row)
+    local rw = geo.row_w * lerp(0.985, 1.022, rht)
+    local rh = hr.h * lerp(0.96, 1.06, rht)
+    local rx_p = (geo.dx + geo.pad_x) - (rw - geo.row_w) * 0.5
+    local ry_p = hr.y - (rh - hr.h) * 0.5
     local col = (input_mode == "keyboard") and [[\bord1.8\3c&HFFFFFF&\3a&H12&\1c&HFFFFFF&\1a&HD2&]] or [[\bord1.8\3c&HFFFFFF&\3a&H18&\1c&HFFFFFF&\1a&HF0&]]
-    parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)\p1\shad0%s}%s{\p0}]], geo.dx + geo.pad_x, hr.y, col, rounded_rect_path(geo.row_w, hr.h, 11 * scale))
+    parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)\p1\shad0%s}%s{\p0}]], rx_p, ry_p, col, rounded_rect_path(rw, rh, 11 * scale))
 end
 for i = first_vis, last_vis do
 local item = items[i]
@@ -2029,7 +2176,7 @@ elseif item.id == "about_hero" then
     parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.25\shad0\3c&HFFFFFF&\3a&H%s&\1c&HFFFFFF&\1a&H%s&}%s{\p0}]], lx, ly, clip_tag, scale_alpha("B8", row_p), scale_alpha("F3", row_p), rounded_rect_path(l_w, l_h, 11 * scale))
     parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.15\shad0\3c&HFFFFFF&\3a&H%s&\1c&HFFFFFF&\1a&H%s&}%s{\p0}]], lx + 5 * scale, ly + (l_h - b_h) * 0.5, clip_tag, scale_alpha("98", row_p), scale_alpha("E2", row_p), stadium_path(b_w, b_h))
     parts[#parts + 1] = string.format([[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\fsp0.6\bord0\shad0\1c&HD4D4D4&\1a&H%s&}mpv]], lx + 5 * scale + b_w * 0.5, ly + l_h * 0.5, clip_tag, TEXT_FONT, math.floor(12.4 * scale + 0.5), a0)
-    parts[#parts + 1] = string.format([[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b900\fsp0.4\bord0\shad0\1c&HFFFFFF&\1a&H%s&}OVERDRIVE{\1c&H0000FF&}!]], lx + b_w + 14 * scale, ly + l_h * 0.5, clip_tag, TEXT_FONT, math.floor(18.2 * scale + 0.5), a0)
+    parts[#parts + 1] = string.format([[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b900\fsp0.4\bord0\shad0\1c&HFFFFFF&\1a&H%s&}OVERDRIVE{\1c&H%s&}!]], lx + b_w + 14 * scale, ly + l_h * 0.5, clip_tag, TEXT_FONT, math.floor(18.2 * scale + 0.5), a0, mat_pal.acc)
     local vw, vh = 152 * scale, 24 * scale
     local vx, vy = cx_m - vw * 0.5, ly + l_h + 14 * scale
     local vcy = vy + vh * 0.5
@@ -2045,8 +2192,9 @@ elseif item.id == "about_hero" then
 elseif item.id == "about_credit" then
     local cx_m = rx + geo.row_w * 0.5
     local cred_y = math.max(r.y + 13 * scale, geo.list_bottom - 34 * scale)
-    local is_ch = (hovered_row == i)
-    local a_top = scale_alpha(is_ch and "00" or "22", row_p)
+    local c_kb = (hovered_row == i and hovered_pill == 1 and input_mode == "keyboard")
+    local c_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":1")
+    local a_top = scale_alpha(PUI.lerp_alpha("22", "00", c_ht), row_p)
     local a_sub = scale_alpha("48", row_p)
     local cred_label = "rayyan-404"
     local text_fs = math.floor(11.0 * scale + 0.5)
@@ -2060,7 +2208,19 @@ elseif item.id == "about_credit" then
     local text_x = content_l + 2 * ro + icon_gap
     local pill_pad = 16 * scale
     local pill_w = content_w + pill_pad * 2
-    if is_ch then parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.2\shad0\3c&HFFFFFF&\3a&H35&\1c&HFFFFFF&\1a&HEC&}%s{\p0}]], cx_m - pill_w * 0.5, cred_y - 11 * scale, clip_tag, stadium_path(pill_w, 22 * scale)) end
+    if c_ht > 0.01 then
+        local px, py, pw, ph = cx_m - pill_w * 0.5, cred_y - 11 * scale, pill_w, 22 * scale
+        local g = PUI.draw_pill_glow(px, py, pw, ph, c_ht, "FFFFFF", row_p, clip_tag, c_kb)
+        if g then parts[#parts + 1] = g end
+        parts[#parts + 1] = string.format(
+            [[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&HFFFFFF&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
+            px, py, clip_tag, lerp(1.1, c_kb and 1.85 or 1.55, c_ht),
+            scale_alpha(PUI.lerp_alpha("FF", c_kb and "00" or "18", c_ht), row_p),
+            c_kb and "484848" or "585858",
+            scale_alpha(PUI.lerp_alpha("FF", c_kb and "96" or "B8", c_ht), row_p),
+            stadium_path(pw, ph)
+        )
+    end
     local k = 0.5522848 * ro
     local ring_o = string.format(
         "m %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f b %.2f %.2f %.2f %.2f %.2f %.2f c",
@@ -2078,50 +2238,84 @@ elseif item.id == "about_credit" then
         gcx + ki, gcy + ri, gcx + ri, gcy + ki, gcx + ri, gcy,
         gcx + ri, gcy - ki, gcx + ki, gcy - ri, gcx, gcy - ri
     )
-    parts[#parts + 1] = vec_icon(ring_o .. " " .. ring_i, is_ch and "00" or "20", row_p, clip_tag)
-    parts[#parts + 1] = string.format([[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]], text_x, gcy, clip_tag, TEXT_FONT, text_fs, is_ch and "0000FF" or "FFFFFF", a_top, cred_label)
+    parts[#parts + 1] = vec_icon(ring_o .. " " .. ring_i, PUI.lerp_alpha("20", "00", c_ht), row_p, clip_tag)
+    parts[#parts + 1] = string.format([[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]], text_x, gcy, clip_tag, TEXT_FONT, text_fs, lerp_bgr("FFFFFF", "0000FF", c_ht), a_top, cred_label)
     parts[#parts + 1] = string.format([[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}Written by a beginner who has no idea why it works]], cx_m, cred_y + 18 * scale, clip_tag, TEXT_FONT, math.floor(10.0 * scale + 0.5), a_sub)
 elseif item.pills then
 local top_cy = r.y + 18 * scale
 if has_icon then
 parts[#parts + 1] = draw_row_icon(item.icon or item.id, icon_cx, top_cy, scale, "00", row_p, clip_tag)
 end
-parts[#parts + 1] = string.format(
-[[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]],
-text_x, top_cy, clip_tag, TEXT_FONT, label_fs, scale_alpha("00", row_p), escape_ass(item.label)
-)
-if item.value and item.value ~= "" then
-local disp_val = (#item.value > 20) and (item.value:sub(1, 18) .. "…") or item.value
-parts[#parts + 1] = string.format(
-[[{\an6\pos(%.2f,%.2f)%s\fn%s\fs%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}%s]],
-rx + geo.row_w - 12 * scale, top_cy, clip_tag, TEXT_FONT, val_fs, scale_alpha("35", row_p), escape_ass(disp_val)
-)
+if item.header_switch then
+    local sr = get_header_switch_rect(rx, r.y, geo.row_w, scale)
+    local lbl_txt = escape_ass(item.label)
+    if item.value and item.value ~= "" then
+        local avail_w = math.max(40 * scale, (sr.x - 10 * scale) - text_x)
+        local est_lbl = #tostring(item.label or "") * label_fs * 0.54
+        local max_v = math.max(4, math.floor((avail_w - est_lbl - 16 * scale) / (val_fs * 0.56)))
+        local dv = tostring(item.value)
+        local char_len = select(2, dv:gsub("[^\128-\191]", ""))
+        if char_len > max_v then
+            local out, cnt = {}, 0
+            for ch in dv:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                cnt = cnt + 1
+                if cnt > max_v - 1 then break end
+                out[#out + 1] = ch
+            end
+            dv = table.concat(out) .. "…"
+        end
+        lbl_txt = string.format(
+            [[%s{\fs%d\b0\1c&HD4D4D4&\1a&H%s&} · %s]],
+            lbl_txt, val_fs, scale_alpha("35", row_p), escape_ass(dv)
+        )
+    end
+    parts[#parts + 1] = string.format(
+        [[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]],
+        text_x, top_cy, clip_tag, TEXT_FONT, label_fs, scale_alpha("00", row_p), lbl_txt
+    )
+    local s_idx = #item.pills + 1
+    local is_s_hov = (hovered_row == i and hovered_pill == s_idx)
+    local s_kb_focus = (is_s_hov and input_mode == "keyboard")
+    local s_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":" .. tostring(s_idx))
+    PUI.append_segmented_switch(parts, sr, s_ht, item.switch_right, item.header_switch, s_kb_focus, pill_fs, scale, row_p, clip_tag)
+else
+    parts[#parts + 1] = string.format(
+        [[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]],
+        text_x, top_cy, clip_tag, TEXT_FONT, label_fs, scale_alpha("00", row_p), escape_ass(item.label)
+    )
+    if item.value and item.value ~= "" then
+        local disp_val = (#item.value > 20) and (item.value:sub(1, 18) .. "…") or item.value
+        parts[#parts + 1] = string.format(
+            [[{\an6\pos(%.2f,%.2f)%s\fn%s\fs%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}%s]],
+            rx + geo.row_w - 12 * scale, top_cy, clip_tag, TEXT_FONT, val_fs, scale_alpha("35", row_p), escape_ass(disp_val)
+        )
+    end
 end
 local p_rects = compute_pill_rects(item.pills, rx, r.y, geo.row_w, r.h, scale, item.cols)
 for j, pill in ipairs(item.pills) do
 local pr = p_rects[j]
 local is_p_hov = (hovered_row == i and hovered_pill == j)
 local kb_focus = (is_p_hov and input_mode == "keyboard")
-local ms_hover = (is_p_hov and input_mode == "mouse")
-local fill_c = pill.active and mat_pal.acc or (ms_hover and "888888" or "1C1C1C")
-local fill_a = pill.active and "12" or (ms_hover and "45" or "48")
-local bord_c = kb_focus and "FFFFFF" or "D4D4D4"
-local bord_a = (pill.active or kb_focus) and "00" or (ms_hover and "40" or "95")
-local bord_w = kb_focus and 1.9 or 1.1
-local txt_c  = pill.active and mat_pal.acc_txt or mat_pal.txt
+local p_ht = (item.disabled or pill.disabled) and 0.0 or get_hp(hp_pill, tostring(i) .. ":" .. tostring(j))
+local fill_c, fill_a, bord_c, bord_a, bord_w, txt_c = PUI.pill_hover_style(p_ht, pill.active, kb_focus)
 if kb_focus and pill.active then
-local pad_o = 3.0 * scale
-parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)%s\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H%s&\1a&HFF&}%s{\p0}]],
-pr.x - pad_o, pr.y - pad_o, clip_tag, scale_alpha("10", row_p),
-stadium_path(pr.w + pad_o * 2, pr.h + pad_o * 2)
-)
+    if p_ht > 0.01 then
+        local pad_o = 3.0 * scale
+        parts[#parts + 1] = string.format(
+            [[{\an7\pos(%.2f,%.2f)%s\p1\bord1.5\shad0\3c&HFFFFFF&\3a&H%s&\1a&HFF&}%s{\p0}]],
+            pr.x - pad_o, pr.y - pad_o, clip_tag, scale_alpha(PUI.lerp_alpha("FF", "10", p_ht), row_p),
+            stadium_path(pr.w + pad_o * 2, pr.h + pad_o * 2)
+        )
+    end
+else
+    local g = PUI.draw_pill_glow(pr.x, pr.y, pr.w, pr.h, p_ht, "FFFFFF", row_p, clip_tag, kb_focus or pill.active)
+    if g then parts[#parts + 1] = g end
 end
 if pill.compact then
-    local sw_col = pill.active and mat_pal.acc or (ms_hover and "555555" or "222222")
-    local sw_a = pill.active and "08" or "38"
-    local sb_col = kb_focus and mat_pal.txt or (pill.active and mat_pal.acc or mat_pal.bord)
-    local sb_a = (pill.active or kb_focus) and "00" or "75"
+    local sw_col = pill.active and fill_c or lerp_bgr("222222", kb_focus and "484848" or "585858", p_ht)
+    local sw_a = pill.active and PUI.lerp_alpha("0E", "04", p_ht) or PUI.lerp_alpha("38", kb_focus and "2C" or "24", p_ht)
+    local sb_col = pill.active and lerp_bgr(mat_pal.acc, "FFFFFF", p_ht) or bord_c
+    local sb_a = pill.active and PUI.lerp_alpha("20", "00", p_ht) or bord_a
     parts[#parts + 1] = string.format(
         [[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
         pr.x, pr.y, clip_tag, bord_w, sb_col, scale_alpha(sb_a, row_p), sw_col, scale_alpha(sw_a, row_p), stadium_path(pr.w, pr.h)
@@ -2129,10 +2323,9 @@ if pill.compact then
     local kd = pr.h - 6 * scale
     local kx = pill.active and (pr.x + pr.w - kd - 3 * scale) or (pr.x + 3 * scale)
     local ky = pr.y + 3 * scale
-    local kc = pill.active and mat_pal.acc_txt or mat_pal.txt
     parts[#parts + 1] = string.format(
         [[{\an7\pos(%.2f,%.2f)%s\p1\bord0\shad0\1c&H%s&\1a&H%s&}%s{\p0}]],
-        kx, ky, clip_tag, kc, scale_alpha("00", row_p), stadium_path(kd, kd)
+        kx, ky, clip_tag, txt_c, scale_alpha("00", row_p), stadium_path(kd, kd)
     )
 else
     parts[#parts + 1] = string.format(
@@ -2158,31 +2351,9 @@ parts[#parts + 1] = string.format(
 text_x, rcy, clip_tag, TEXT_FONT, label_fs, scale_alpha("00", row_p), escape_ass(item.label)
 )
 local sr = get_inline_switch_rect(rx, r.y, geo.row_w, r.h, scale)
-local is_hov = (hovered_row == i)
-local kb_focus = (is_hov and input_mode == "keyboard")
-local ms_hover = (is_hov and input_mode == "mouse")
-local bord_c = kb_focus and "FFFFFF" or "D4D4D4"
-local bord_a = kb_focus and "00" or (ms_hover and "35" or "85")
-parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H1C1C1C&\1a&H48&}%s{\p0}]],
-sr.x, sr.y, clip_tag, kb_focus and 1.9 or 1.2, bord_c, scale_alpha(bord_a, row_p), stadium_path(sr.w, sr.h)
-)
-local half_w = sr.w * 0.5
-local thumb_x = sr.x + (item.switch_right and half_w or 0)
-parts[#parts + 1] = string.format(
-[[{\an7\pos(%.2f,%.2f)%s\p1\bord0\shad0\1c&H%s&\1a&H%s&}%s{\p0}]],
-thumb_x + 2 * scale, sr.y + 2 * scale, clip_tag, mat_pal.acc, scale_alpha("10", row_p), stadium_path(half_w - 4 * scale, sr.h - 4 * scale)
-)
-parts[#parts + 1] = string.format(
-[[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
-sr.x + half_w * 0.5, sr.y + sr.h * 0.5, clip_tag, TEXT_FONT, pill_fs,
-item.switch_right and "D4D4D4" or mat_pal.acc_txt, scale_alpha(item.switch_right and "35" or "00", row_p), escape_ass(item.switch[1])
-)
-parts[#parts + 1] = string.format(
-[[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
-sr.x + half_w * 1.5, sr.y + sr.h * 0.5, clip_tag, TEXT_FONT, pill_fs,
-item.switch_right and mat_pal.acc_txt or "D4D4D4", scale_alpha(item.switch_right and "00" or "35", row_p), escape_ass(item.switch[2])
-)
+local kb_focus = (hovered_row == i and hovered_pill == 1 and input_mode == "keyboard")
+local s_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":1")
+PUI.append_segmented_switch(parts, sr, s_ht, item.switch_right, item.switch, kb_focus, pill_fs, scale, row_p, clip_tag)
 elseif item.toggle or item.switch then
 local rcy = r.y + r.h * 0.5
 if has_icon then
@@ -2197,17 +2368,13 @@ parts[#parts + 1] = string.format(
 text_x, rcy, clip_tag, row_font, label_fs, scale_alpha("00", row_p), escape_ass(disp_lbl)
 )
 local tr = get_inline_toggle_rect(rx, r.y, geo.row_w, r.h, scale)
-local is_hov = (hovered_row == i)
-local kb_focus = (is_hov and input_mode == "keyboard")
-local ms_hover = (is_hov and input_mode == "mouse")
+local kb_focus = (hovered_row == i and hovered_pill == 1 and input_mode == "keyboard")
 local on = item.toggle_on
-local fill_c = on and mat_pal.acc or (ms_hover and "666666" or "1C1C1C")
-local fill_a = on and "10" or (ms_hover and "45" or "48")
-local bord_c = kb_focus and "FFFFFF" or "D4D4D4"
-local bord_a = (on or kb_focus) and "00" or (ms_hover and "35" or "85")
-local bord_w = kb_focus and 1.9 or 1.2
-local txt_c  = on and mat_pal.acc_txt or mat_pal.txt
-local lbl_t  = item.toggle_text or (on and "ON" or "OFF")
+local t_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":1")
+local fill_c, fill_a, bord_c, bord_a, bord_w, txt_c = PUI.pill_hover_style(t_ht, on, kb_focus)
+local lbl_t = item.toggle_text or (on and "ON" or "OFF")
+local tg = PUI.draw_pill_glow(tr.x, tr.y, tr.w, tr.h, t_ht, "FFFFFF", row_p, clip_tag, kb_focus or on)
+if tg then parts[#parts + 1] = tg end
 parts[#parts + 1] = string.format(
 [[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
 tr.x, tr.y, clip_tag, bord_w, bord_c, scale_alpha(bord_a, row_p), fill_c, scale_alpha(fill_a, row_p), stadium_path(tr.w, tr.h)
@@ -2228,15 +2395,17 @@ elseif item.zoom_slider then
     local rst_w, rst_h = 46 * scale, 20 * scale
     local rst_x = rx + geo.row_w - 12 * scale - rst_w
     local rst_y = top_cy - rst_h * 0.5
-    local is_rst_hov = (hovered_row == i and hovered_pill == 2)
+    local rst_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":2")
+    local r_fc, r_fa, r_bc, r_ba, r_bw, r_tc = PUI.pill_hover_style(rst_ht, false, false)
+    local r_g = PUI.draw_pill_glow(rst_x, rst_y, rst_w, rst_h, rst_ht, "FFFFFF", row_p, clip_tag, false)
+    if r_g then parts[#parts + 1] = r_g end
     parts[#parts + 1] = string.format(
-        [[{\an7\pos(%.2f,%.2f)%s\p1\bord1.0\shad0\3c&HD4D4D4&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
-        rst_x, rst_y, clip_tag, scale_alpha(is_rst_hov and "35" or "95", row_p),
-        is_rst_hov and "777777" or "1C1C1C", scale_alpha(is_rst_hov and "40" or "48", row_p), stadium_path(rst_w, rst_h)
+        [[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
+        rst_x, rst_y, clip_tag, r_bw, r_bc, scale_alpha(r_ba, row_p), r_fc, scale_alpha(r_fa, row_p), stadium_path(rst_w, rst_h)
     )
     parts[#parts + 1] = string.format(
-        [[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}Reset]],
-        rst_x + rst_w * 0.5, top_cy, clip_tag, TEXT_FONT, math.floor(9.6 * scale + 0.5), scale_alpha("00", row_p)
+        [[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}Reset]],
+        rst_x + rst_w * 0.5, top_cy, clip_tag, TEXT_FONT, math.floor(9.6 * scale + 0.5), r_tc, scale_alpha("00", row_p)
     )
     parts[#parts + 1] = string.format(
         [[{\an6\pos(%.2f,%.2f)%s\fn%s\fs%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}%s]],
@@ -2297,14 +2466,19 @@ bar_x, bar_y, clip_tag, scale_alpha("10", row_p), stadium_path(fill_w, bar_h)
 )
 elseif item.guide_toggle then
     local bw, bh, bx, by = geo.row_w - 12 * scale, r.h - 2 * scale, rx + 6 * scale, r.y + 1 * scale
-    local is_open_g, is_hov_g = item.guide_open, (hovered_row == i)
-    local fill_a = is_hov_g and "B0" or (is_open_g and "C2" or "E2")
-    local bord_a = is_hov_g and "20" or (is_open_g and "68" or "A4")
-    local txt_c = is_hov_g and "FFFFFF" or "FDD293"
-    local ico_c = is_hov_g and "FFFFFF" or "FAA560"
-    parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.0\shad0\3c&HFAA560&\3a&H%s&\1c&HFAA560&\1a&H%s&}%s{\p0}]], bx, by, clip_tag, scale_alpha(bord_a, row_p), scale_alpha(fill_a, row_p), rounded_rect_path(bw, bh, bh * 0.5))
-    parts[#parts + 1] = draw_row_icon("info_circle", bx + 10 * scale, by + bh * 0.5, scale * 0.56, "00", row_p, clip_tag):gsub("FFFFFF", ico_c)
-    parts[#parts + 1] = string.format([[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s %s]], bx + 18 * scale, by + bh * 0.5, clip_tag, TEXT_FONT, math.floor(8.6 * scale + 0.5), txt_c, scale_alpha("00", row_p), escape_ass(item.label), is_open_g and "▴" or "▾")
+    local is_open_g = item.guide_open
+    local g_kb = (hovered_row == i and hovered_pill == 1 and input_mode == "keyboard")
+    local g_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":1")
+    local g_glow = PUI.draw_pill_glow(bx, by, bw, bh, g_ht, "FAA560", row_p, clip_tag, g_kb)
+    if g_glow then parts[#parts + 1] = g_glow end
+    local fill_a = PUI.lerp_alpha(is_open_g and "C2" or "E2", "B0", g_ht)
+    local bord_a = PUI.lerp_alpha(is_open_g and "68" or "A4", g_kb and "00" or "18", g_ht)
+    local bord_w = lerp(1.1, g_kb and 1.85 or 1.55, g_ht)
+    local txt_c = lerp_bgr("FDD293", "FFFFFF", g_ht)
+    local ico_c = lerp_bgr("FAA560", "FFFFFF", g_ht)
+    parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&HFAA560&\3a&H%s&\1c&HFAA560&\1a&H%s&}%s{\p0}]], bx, by, clip_tag, bord_w, scale_alpha(bord_a, row_p), scale_alpha(fill_a, row_p), stadium_path(bw, bh))
+    parts[#parts + 1] = draw_row_icon("info_circle", bx + 13 * scale, by + bh * 0.5, scale * 0.70, "00", row_p, clip_tag):gsub("FFFFFF", ico_c)
+    parts[#parts + 1] = string.format([[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s %s]], bx + 22 * scale, by + bh * 0.5, clip_tag, TEXT_FONT, math.floor(10.8 * scale + 0.5), txt_c, scale_alpha("00", row_p), escape_ass(item.label), is_open_g and "▴" or "▾")
 elseif item.guide_lines then
     local pad_x = rx + 14 * scale; local line_y = r.y + 16 * scale
     local tfs = math.floor(11.8 * scale + 0.5); local dfs = math.floor(10.8 * scale + 0.5)
@@ -2332,16 +2506,17 @@ for b_idx, br in ipairs({ rm, rp }) do
 local b_txt = (b_idx == 1) and "-" or "+"
 local is_b_hov = (hovered_row == i and hovered_pill == b_idx)
 local kb_f = (is_b_hov and input_mode == "keyboard")
-local ms_h = (is_b_hov and input_mode == "mouse")
+local b_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":" .. tostring(b_idx))
+local b_fc, b_fa, b_bc, b_ba, b_bw, b_tc = PUI.pill_hover_style(b_ht, false, kb_f)
+local b_g = PUI.draw_pill_glow(br.x, br.y, br.w, br.h, b_ht, "FFFFFF", row_p, clip_tag, kb_f)
+if b_g then parts[#parts + 1] = b_g end
 parts[#parts + 1] = string.format(
 [[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&H%s&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
-br.x, br.y, clip_tag, kb_f and 1.9 or 1.1, kb_f and "FFFFFF" or "D4D4D4",
-scale_alpha(kb_f and "00" or (ms_h and "35" or "85"), row_p),
-ms_h and "777777" or "1C1C1C", scale_alpha(ms_h and "45" or "48", row_p), stadium_path(br.w, br.h)
+br.x, br.y, clip_tag, b_bw, b_bc, scale_alpha(b_ba, row_p), b_fc, scale_alpha(b_fa, row_p), stadium_path(br.w, br.h)
 )
 parts[#parts + 1] = string.format(
-[[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]],
-br.x + br.w * 0.5, br.y + br.h * 0.5, clip_tag, TEXT_FONT, pill_fs, scale_alpha("00", row_p), b_txt
+[[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&H%s&\1a&H%s&}%s]],
+br.x + br.w * 0.5, br.y + br.h * 0.5, clip_tag, TEXT_FONT, pill_fs, b_tc, scale_alpha("00", row_p), b_txt
 )
 end
 elseif item.wrap then
@@ -2377,29 +2552,44 @@ text_x, r.y + 42 * scale, clip_tag, TEXT_FONT, label_fs, scale_alpha("15", row_p
 end
 else
 local rcy = r.y + r.h * 0.5
+local r_ht = item.disabled and 0.0 or get_hp(hp_row, i)
+local r_ico_s = scale * lerp(1.0, 1.12, r_ht)
+local r_lbl_sc = math.floor(100.0 * lerp(1.0, 1.05, r_ht) + 0.5)
+local r_val_sc = math.floor(100.0 * lerp(1.0, 1.04, r_ht) + 0.5)
 if has_icon then
-parts[#parts + 1] = draw_row_icon(item.icon or item.id, icon_cx, rcy, scale, "00", row_p, clip_tag)
+parts[#parts + 1] = draw_row_icon(item.icon or item.id, icon_cx, rcy, r_ico_s, "00", row_p, clip_tag)
 end
 local right_x = rx + geo.row_w - 12 * scale
 if item.font_name then
     local h_cx = right_x - 10 * scale
-    local is_hhov = (hovered_row == i and hovered_pill == 2)
-    if is_hhov then
-        parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.0\shad0\3c&HFFFFFF&\3a&H35&\1c&HFFFFFF&\1a&HE4&}%s{\p0}]], h_cx - 12 * scale, rcy - 12 * scale, clip_tag, stadium_path(24 * scale, 24 * scale))
+    local h_kb = (hovered_row == i and hovered_pill == 2 and input_mode == "keyboard")
+    local h_ht = item.disabled and 0.0 or get_hp(hp_pill, tostring(i) .. ":2")
+    if h_ht > 0.01 then
+        local hx, hy, hd = h_cx - 12 * scale, rcy - 12 * scale, 24 * scale
+        local g = PUI.draw_pill_glow(hx, hy, hd, hd, h_ht, "FFFFFF", row_p, clip_tag, h_kb)
+        if g then parts[#parts + 1] = g end
+        parts[#parts + 1] = string.format(
+            [[{\an7\pos(%.2f,%.2f)%s\p1\bord%.2f\shad0\3c&HFFFFFF&\3a&H%s&\1c&H%s&\1a&H%s&}%s{\p0}]],
+            hx, hy, clip_tag, lerp(1.1, h_kb and 1.85 or 1.55, h_ht),
+            scale_alpha(PUI.lerp_alpha("FF", h_kb and "00" or "18", h_ht), row_p),
+            h_kb and "484848" or "585858",
+            scale_alpha(PUI.lerp_alpha("FF", h_kb and "96" or "B8", h_ht), row_p),
+            stadium_path(hd, hd)
+        )
     end
-    parts[#parts + 1] = draw_heart_icon(h_cx, rcy, scale * 0.95, item.is_fav, is_hhov and "00" or "20", row_p, clip_tag)
+    parts[#parts + 1] = draw_heart_icon(h_cx, rcy, scale * 0.95, item.is_fav, PUI.lerp_alpha("20", "00", h_ht), row_p, clip_tag)
     right_x = h_cx - 18 * scale
 end
 if item.has_sub then
-parts[#parts + 1] = draw_chevron_right(right_x - 3 * scale, rcy, scale, "35", p, clip_tag)
+parts[#parts + 1] = draw_chevron_right(right_x - 3 * scale + 2.0 * scale * r_ht, rcy, r_ico_s, "35", p, clip_tag)
 right_x = right_x - 16 * scale
 end
 local disp_val = ""
 if item.value and item.value ~= "" then
 disp_val = (#item.value > 20) and (item.value:sub(1, 18) .. "…") or item.value
 parts[#parts + 1] = string.format(
-[[{\an6\pos(%.2f,%.2f)%s\fn%s\fs%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}%s]],
-right_x, rcy, clip_tag, TEXT_FONT, val_fs, scale_alpha("38", row_p), escape_ass(disp_val)
+[[{\an6\pos(%.2f,%.2f)%s\fn%s\fs%d\fscx%d\fscy%d\b0\bord0\shad0\1c&HD4D4D4&\1a&H%s&}%s]],
+right_x, rcy, clip_tag, TEXT_FONT, val_fs, r_val_sc, r_val_sc, scale_alpha("38", row_p), escape_ass(disp_val)
 )
 right_x = right_x - (#disp_val * val_fs * 0.6) - 10 * scale
 end
@@ -2417,8 +2607,8 @@ if char_len > max_chars then
     disp_lbl = table.concat(out) .. "…"
 end
 parts[#parts + 1] = string.format(
-[[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]],
-text_x, rcy, clip_tag, TEXT_FONT, label_fs, scale_alpha("00", row_p), escape_ass(disp_lbl)
+[[{\an4\pos(%.2f,%.2f)%s\fn%s\fs%d\fscx%d\fscy%d\b1\bord0\shad0\1c&HFFFFFF&\1a&H%s&}%s]],
+text_x, rcy, clip_tag, TEXT_FONT, label_fs, r_lbl_sc, r_lbl_sc, scale_alpha("00", row_p), escape_ass(disp_lbl)
 )
 end
 end
@@ -2458,7 +2648,7 @@ local function ensure_hover_anim()
     last_hover_tick = mp.get_time()
     hover_timer = mp.add_periodic_timer(FRAME_INTERVAL, function()
         local now = mp.get_time()
-        local dt = math.min(0.033, math.max(0.001, now - (last_hover_tick or now)))
+        local dt = math.min(0.025, math.max(0.001, now - (last_hover_tick or now)))
         last_hover_tick = now
         local w, h = mp.get_osd_size()
         if not w or not h or w <= 0 or h <= 0 then return end
@@ -2479,8 +2669,15 @@ local function ensure_hover_anim()
             mp.commandv("script-message", "seek-zoom-pulse")
             mp.commandv("script-message", "osd-status-pill", LOGO_QUOTES[logo_quote_idx][1], LOGO_QUOTES[logo_quote_idx][2])
         end
+        local hdr_act = (hovered_row == -1 or hovered_row == -2 or hovered_row == 0) and hovered_row or nil
+        local row_act = (hovered_row and hovered_row >= 1) and hovered_row or nil
+        local pill_act = (hovered_row and hovered_row >= 1 and hovered_pill) and (tostring(hovered_row) .. ":" .. tostring(hovered_pill)) or nil
+        local d_hdr = step_hp(hp_hdr, hdr_act, dt, 14.0)
+        local d_row = step_hp(hp_row, row_act, dt, 16.0)
+        local d_pill = step_hp(hp_pill, pill_act, dt, 16.0)
+        local hp_dirty = d_hdr or d_row or d_pill
         local logo_active = (logo_hold_start ~= nil) or ((now - logo_hamon_t) >= 0 and (now - logo_hamon_t) < 1.08) or ((now - logo_surge_t) >= 0 and (now - logo_surge_t) < 0.58)
-        if math.abs(diff) > 0.15 or logo_active then
+        if math.abs(diff) > 0.15 or logo_active or hp_dirty then
             scroll_y = scroll_y + diff * (1.0 - math.exp(-dt * 24.0))
             render()
         else
@@ -2500,10 +2697,18 @@ switch_page = function(page)
     if page ~= "playlist" then pl_dir_stack = {} end
     current_page = page
     cached_items = get_page_items(current_page)
-    hovered_row = 1
-    hovered_pill = 1
+    hp_row, hp_pill = {}, {}
     scroll_y = 0.0
     target_scroll_y = 0.0
+    if input_mode == "keyboard" then
+        hovered_row = 1
+        hovered_pill = 1
+        ensure_hover_anim()
+    else
+        hovered_row = nil
+        hovered_pill = nil
+        if update_hover_at_cursor then update_hover_at_cursor(true) end
+    end
     render()
 end
 
@@ -2733,11 +2938,61 @@ elseif pill_id == "sub_str_subtle" or pill_id == "sub_str_medium" or pill_id == 
     elseif pill_id == "bm_del_mode" then
         bm_del_mode = not bm_del_mode
     elseif pill_id == "about_check_upd" then
+        if about_upd_state == "checking" then return end
+        if about_upd_state == "available" then
+            local target = PUI.latest_url or (OVERDRIVE_URL .. "/releases/latest")
+            mp.command_native_async({ name = "subprocess", playback_only = false, args = { "xdg-open", target } }, function() end)
+            mp.osd_message("Opening " .. target, 1.8)
+            return
+        end
         about_upd_state = "checking"
+        PUI.latest_tag, PUI.latest_url = nil, nil
         cached_items = get_page_items("about"); render()
-        mp.add_timeout(0.65, function()
-            about_upd_state = "latest"
-            if is_open and current_page == "about" then cached_items = get_page_items("about"); render() end
+        local api_url = OVERDRIVE_URL:gsub("^https?://github%.com/", "https://api.github.com/repos/", 1) .. "/releases/latest"
+        mp.command_native_async({
+            name = "subprocess",
+            playback_only = false,
+            capture_stdout = true,
+            args = { "curl", "-sSL", "-m", "8", "-w", "\n%{http_code}", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: mpv-overdrive", api_url },
+        }, function(success, res)
+            local out = (success and res and res.status == 0 and res.stdout) or ""
+            local body, code = out:match("^(.*)\n(%d%d%d)%s*$")
+            if code == "200" and body then
+                local data = utils.parse_json(body)
+                local tag = type(data) == "table" and tostring(data.tag_name or "") or ""
+                if tag ~= "" then
+                    local function parse_ver(v)
+                        local a, b, c = tostring(v or ""):match("(%d+)%.(%d+)%.?(%d*)")
+                        if not a then return nil end
+                        return tonumber(a), tonumber(b), tonumber(c) or 0
+                    end
+                    local rm, rn, rp = parse_ver(tag)
+                    local lm, ln, lp = parse_ver(OVERDRIVE_VER)
+                    local newer = false
+                    if rm and lm then
+                        newer = (rm > lm) or (rm == lm and rn > ln) or (rm == lm and rn == ln and rp > lp)
+                    else
+                        newer = (tag:lower():gsub("^v", "") ~= OVERDRIVE_VER:lower():gsub("^v", ""))
+                    end
+                    if newer then
+                        PUI.latest_tag = tag
+                        PUI.latest_url = (type(data.html_url) == "string" and data.html_url ~= "") and data.html_url or (OVERDRIVE_URL .. "/releases/latest")
+                        about_upd_state = "available"
+                    else
+                        about_upd_state = "latest"
+                    end
+                else
+                    about_upd_state = "error"
+                end
+            elseif code == "404" then
+                about_upd_state = "no_release"
+            else
+                about_upd_state = "error"
+            end
+            if is_open and current_page == "about" then
+                cached_items = get_page_items("about")
+                render()
+            end
         end)
         return
     elseif pill_id == "about_open_gh" then
@@ -2798,8 +3053,13 @@ if item and item.zoom_slider then
     mp.set_property_number("video-zoom", clamp(cur_z + delta * 0.08, -max_z, max_z))
     save_persistent_settings(); cached_items = get_page_items(current_page); render()
 elseif item and (item.pills or item.stepper or item.font_name) then
-local cnt = item.pills and #item.pills or 2
-hovered_pill = ((hovered_pill - 1 + delta) % cnt) + 1
+local cnt = item.header_switch and (#item.pills + 1) or (item.pills and #item.pills or 2)
+if not hovered_pill then
+    hovered_pill = (delta < 0) and cnt or 1
+else
+    hovered_pill = ((hovered_pill - 1 + delta) % cnt) + 1
+end
+ensure_hover_anim()
 render()
 elseif delta < 0 and current_page ~= "root" then
 go_back_or_close()
@@ -2809,23 +3069,33 @@ local function activate_selected()
 local items = (#cached_items > 0) and cached_items or get_page_items(current_page)
 local item = hovered_row and items[hovered_row]
 if not item then return end
-if item.switch then
+if item.header_switch and hovered_pill == (#item.pills + 1) then
     if item.disabled then return end
     trigger_pill_action(item.toggle_id)
-elseif item.toggle then
-if item.disabled then return end
-trigger_pill_action(item.toggle_id)
+    return
+end
+if item.switch or item.toggle then
+    if item.disabled or (input_mode == "mouse" and hovered_pill ~= 1) then return end
+    trigger_pill_action(item.toggle_id)
 elseif item.stepper then
-if item.disabled then return end
+if item.disabled or not hovered_pill then return end
 trigger_pill_action((hovered_pill == 2) and item.step_up or item.step_down)
 elseif item.inline and item.pills and #item.pills == 1 then
     if item.disabled or item.pills[1].disabled then return end
     trigger_pill_action(item.pills[1].id)
-elseif item.pills and item.pills[hovered_pill] then
-if item.disabled or item.pills[hovered_pill].disabled then return end
-trigger_pill_action(item.pills[hovered_pill].id)
-elseif item.id == "toggle_hw_guide" then hw_guide_open = not hw_guide_open; cached_items = get_page_items("video"); render()
-elseif item.id == "toggle_sh_guide" then sh_guide_open = not sh_guide_open; cached_items = get_page_items("video"); render()
+elseif item.pills then
+local pill = hovered_pill and item.pills[hovered_pill]
+if not pill or item.disabled or pill.disabled then return end
+trigger_pill_action(pill.id)
+elseif item.id == "toggle_hw_guide" then
+    if input_mode == "mouse" and hovered_pill ~= 1 then return end
+    hw_guide_open = not hw_guide_open; cached_items = get_page_items("video"); render()
+elseif item.id == "toggle_sh_guide" then
+    if input_mode == "mouse" and hovered_pill ~= 1 then return end
+    sh_guide_open = not sh_guide_open; cached_items = get_page_items("video"); render()
+elseif item.id == "toggle_aud_guide" then
+    if input_mode == "mouse" and hovered_pill ~= 1 then return end
+    aud_guide_open = not aud_guide_open; cached_items = get_page_items("aud_settings"); render()
 elseif item.id == "sub_font_page" then
 switch_page("sub_fonts")
 elseif item.id == "sub_font_set" and item.font_name then
@@ -2933,8 +3203,9 @@ elseif item.id == "video" or item.id == "stream" or item.id == "playlist" or ite
     elseif item.id == "noop" or item.id == "about_hero" or item.id == "sub_font_preview" then
         return
     elseif item.id == "about_credit" then
-        mp.command_native_async({ name = "subprocess", playback_only = false, args = { "xdg-open", "https://github.com" } }, function() end)
-        mp.osd_message("Opening https://github.com", 1.6)
+        if input_mode == "mouse" and hovered_pill ~= 1 then return end
+        mp.command_native_async({ name = "subprocess", playback_only = false, args = { "xdg-open", "https://github.com/rayyan-404" } }, function() end)
+        mp.osd_message("Opening https://github.com/rayyan-404", 1.6)
         return
     elseif item.id == "sub_load_file" then
 load_external_subtitle()
@@ -3061,11 +3332,12 @@ end
 local items = (#cached_items > 0) and cached_items or get_page_items(current_page)
 local item = hovered_row and items[hovered_row]
 if item and item.zoom_slider then
-    local rst_w = 46 * scale
+    local rst_w, rst_h = 46 * scale, 20 * scale
     local rst_x = geo.dx + geo.pad_x + geo.row_w - 12 * scale - rst_w
     local rects = get_display_rects(items, geo)
     local r = rects[hovered_row]
-    if r and mx >= rst_x and my <= r.y + 30 * scale then
+    local rst_y = r and (r.y + 18 * scale - rst_h * 0.5) or 0
+    if r and mx >= rst_x and mx <= rst_x + rst_w and my >= rst_y and my <= rst_y + rst_h then
         mp.set_property_number("video-zoom", 0)
         save_persistent_settings()
         cached_items = get_page_items(current_page)
@@ -3114,6 +3386,7 @@ anim_t = tgt
 anim_timer:kill(); anim_timer = nil; last_anim_tick = nil
 if not is_open then
 hovered_row = nil; hover_close = 0.0; hl_y = nil; hl_h = nil; hl_alpha = 0.0
+hp_row, hp_pill, hp_hdr = {}, {}, {}
 scroll_y = 0.0; target_scroll_y = 0.0
 sync_bindings(false)
 end
@@ -3147,7 +3420,7 @@ update_hover_at_cursor = function(skip_render)
     if not mx or not my or not w or not h or w <= 0 or h <= 0 then return end
     local scale = get_scale(w, h)
     local geo = compute_layout(w, h, scale)
-    local found_row, found_pill = nil, hovered_pill
+    local found_row, found_pill = nil, nil
     local dx, dy = mx - geo.close_cx, my - geo.close_cy
     local edx, edy = mx - geo.exp_cx, my - geo.close_cy
     local bdx, bdy = mx - geo.back_cx, my - geo.close_cy
@@ -3181,16 +3454,50 @@ update_hover_at_cursor = function(skip_render)
                             break
                         end
                     end
+                    if item.header_switch then
+                        local sr = get_header_switch_rect(geo.dx + geo.pad_x, r.y, geo.row_w, scale)
+                        if mx >= sr.x and mx <= sr.x + sr.w and my >= sr.y and my <= sr.y + sr.h then
+                            found_pill = #item.pills + 1
+                        end
+                    end
+                elseif item.switch then
+                    local sr = get_inline_switch_rect(geo.dx + geo.pad_x, r.y, geo.row_w, r.h, scale)
+                    if mx >= sr.x and mx <= sr.x + sr.w and my >= sr.y and my <= sr.y + sr.h then
+                        found_pill = 1
+                    end
+                elseif item.toggle then
+                    local tr = get_inline_toggle_rect(geo.dx + geo.pad_x, r.y, geo.row_w, r.h, scale)
+                    if mx >= tr.x and mx <= tr.x + tr.w and my >= tr.y and my <= tr.y + tr.h then
+                        found_pill = 1
+                    end
+                elseif item.guide_toggle then
+                    local bx = geo.dx + geo.pad_x + 6 * scale
+                    local bw = geo.row_w - 12 * scale
+                    local by = r.y + 1 * scale
+                    local bh = r.h - 2 * scale
+                    if mx >= bx and mx <= bx + bw and my >= by and my <= by + bh then
+                        found_pill = 1
+                    end
+                elseif item.id == "about_credit" and r then
+                    local cx_m = geo.dx + geo.pad_x + geo.row_w * 0.5
+                    local cred_y = math.max(r.y + 13 * scale, geo.list_bottom - 34 * scale)
+                    local pill_w = (2 * 5.4 * scale * 0.85) + 7 * scale + (10 * 6.0 * scale) + 32 * scale
+                    if math.abs(mx - cx_m) <= pill_w * 0.5 and math.abs(my - cred_y) <= 11 * scale then
+                        found_pill = 1
+                    end
                 elseif item.zoom_slider then
-                    local rst_x = geo.dx + geo.pad_x + geo.row_w - 12 * scale - 46 * scale
-                    found_pill = (mx >= rst_x and my <= r.y + 30 * scale) and 2 or 1
+                    local rst_w, rst_h = 46 * scale, 20 * scale
+                    local rst_x = geo.dx + geo.pad_x + geo.row_w - 12 * scale - rst_w
+                    local rst_y = r.y + 18 * scale - rst_h * 0.5
+                    found_pill = (mx >= rst_x and mx <= rst_x + rst_w and my >= rst_y and my <= rst_y + rst_h) and 2 or 1
                 elseif item.stepper then
                     local rm, rp = get_inline_stepper_rects(geo.dx + geo.pad_x, r.y, geo.row_w, r.h, scale)
                     if mx >= rm.x and mx <= rm.x + rm.w and my >= rm.y and my <= rm.y + rm.h then found_pill = 1
                     elseif mx >= rp.x and mx <= rp.x + rp.w and my >= rp.y and my <= rp.y + rp.h then found_pill = 2 end
                 elseif item.font_name then
                     local h_cx = geo.dx + geo.pad_x + geo.row_w - 22 * scale
-                    found_pill = (math.abs(mx - h_cx) <= 16 * scale) and 2 or 1
+                    local h_cy = r.y + r.h * 0.5
+                    found_pill = (math.abs(mx - h_cx) <= 13 * scale and math.abs(my - h_cy) <= 13 * scale) and 2 or 1
                 end
                 break
             end
@@ -3200,6 +3507,7 @@ update_hover_at_cursor = function(skip_render)
         input_mode = "mouse"
         hovered_row = found_row
         hovered_pill = found_pill
+        ensure_hover_anim()
         if not skip_render then render() end
     end
 end

@@ -11,11 +11,12 @@ local positions = {
 }
 
 local font_sizes = { 14, 18, 24, 32, 40, 48, 60 }
-local font_index = 2 -- starts at 32
+local font_index = 4 -- starts at 32
 
 local state = 0 -- 0 = off, 1..6 = positions index
 local timer = nil
 local overlay = mp.create_osd_overlay("ass-events")
+overlay.z = 20
 
 local function render_clock()
     local pos = positions[state]
@@ -62,5 +63,5 @@ function toggle_live_clock()
     end
 end
 
-mp.add_key_binding("ctrl+t", "toggle_live_clock", toggle_live_clock)
-mp.add_key_binding("ctrl+shift+t", "cycle_font_size", cycle_font_size)
+mp.add_forced_key_binding("ctrl+t", "toggle_live_clock", toggle_live_clock)
+mp.add_forced_key_binding("ctrl+shift+t", "cycle_font_size", cycle_font_size)
