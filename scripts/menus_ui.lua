@@ -2181,13 +2181,20 @@ elseif item.id == "about_hero" then
     local vx, vy = cx_m - vw * 0.5, ly + l_h + 14 * scale
     local vcy = vy + vh * 0.5
     parts[#parts + 1] = string.format([[{\an7\pos(%.2f,%.2f)%s\p1\bord1.0\shad0\3c&HD4D4D4&\3a&H%s&\1c&HFFFFFF&\1a&H%s&}%s{\p0}]], vx, vy, clip_tag, scale_alpha("85", row_p), scale_alpha("EC", row_p), stadium_path(vw, vh))
-    local kcx, kcy, ks = vx + 16 * scale, vcy + 0.5 * scale, scale * 0.88
-    local cake_base = rounded_rect_cw(kcx - 5.2*ks, kcy - 0.8*ks, kcx + 5.2*ks, kcy + 4.4*ks, 1.1*ks)
-    local cake_top  = rounded_rect_cw(kcx - 3.6*ks, kcy - 3.0*ks, kcx + 3.6*ks, kcy - 0.6*ks, 0.9*ks)
-    local candle    = rounded_rect_cw(kcx - 0.55*ks, kcy - 5.0*ks, kcx + 0.55*ks, kcy - 3.0*ks, 0.3*ks)
-    local flame     = string.format("m %.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c", kcx, kcy - 7.0*ks, kcx + 1.2*ks, kcy - 5.8*ks, kcx, kcy - 4.9*ks, kcx - 1.2*ks, kcy - 5.8*ks)
-    parts[#parts + 1] = vec_icon(table.concat({ cake_base, cake_top, candle }, " "), "00", row_p, clip_tag):gsub("FFFFFF", "D4D4D4")
-    parts[#parts + 1] = vec_icon(flame, "00", row_p, clip_tag):gsub("FFFFFF", "0000FF")
+    do
+        local kcx, kcy, ks = vx + 16 * scale, vcy - 0.25 * scale, scale * 0.88
+        parts[#parts + 1] = vec_icon(rounded_rect_cw(kcx - 4.3*ks, kcy - 1.9*ks, kcx + 4.3*ks, kcy + 6.7*ks, 4.3*ks), "00", row_p, clip_tag)
+        parts[#parts + 1] = vec_icon(rounded_rect_cw(kcx - 3.1*ks, kcy - 6.1*ks, kcx + 3.1*ks, kcy + 0.1*ks, 3.1*ks), "00", row_p, clip_tag)
+        parts[#parts + 1] = vec_icon(rounded_rect_cw(kcx - 3.2*ks, kcy - 0.8*ks, kcx + 3.2*ks, kcy + 0.8*ks, 0.7*ks), "00", row_p, clip_tag):gsub("FFFFFF", "2B3BFF")
+        parts[#parts + 1] = vec_icon(rounded_rect_cw(kcx + 0.9*ks, kcy + 0.2*ks, kcx + 2.5*ks, kcy + 3.4*ks, 0.6*ks), "00", row_p, clip_tag):gsub("FFFFFF", "2B3BFF")
+        parts[#parts + 1] = vec_icon(table.concat({
+            rounded_rect_cw(kcx - 1.75*ks, kcy - 4.15*ks, kcx - 0.55*ks, kcy - 2.95*ks, 0.6*ks),
+            rounded_rect_cw(kcx + 0.55*ks, kcy - 4.15*ks, kcx + 1.75*ks, kcy - 2.95*ks, 0.6*ks),
+            rounded_rect_cw(kcx - 0.8*ks, kcy + 1.7*ks, kcx + 0.4*ks, kcy + 2.9*ks, 0.6*ks),
+            rounded_rect_cw(kcx - 0.8*ks, kcy + 3.7*ks, kcx + 0.4*ks, kcy + 4.9*ks, 0.6*ks),
+        }, " "), "00", row_p, clip_tag):gsub("FFFFFF", "1E1E1E")
+        parts[#parts + 1] = vec_icon(string.format("m %.2f %.2f l %.2f %.2f %.2f %.2f c", kcx - 0.05*ks, kcy - 2.75*ks, kcx + 3.3*ks, kcy - 2.10*ks, kcx - 0.05*ks, kcy - 1.45*ks), "00", row_p, clip_tag):gsub("FFFFFF", "008CFF")
+    end
     parts[#parts + 1] = string.format([[{\an5\pos(%.2f,%.2f)%s\fn%s\fs%d\b1\bord0\shad0\1c&HD4D4D4&\1a&H%s&}%s]], cx_m + 7 * scale, vcy, clip_tag, TEXT_FONT, math.floor(11.0 * scale + 0.5), a0, OVERDRIVE_VER)
 elseif item.id == "about_credit" then
     local cx_m = rx + geo.row_w * 0.5
