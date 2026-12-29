@@ -50,15 +50,19 @@ Custom mpv Lua UI overhaul: frosted pill bars, live settings drawer, Anime4K/Art
 
 | Key | Action |
 | :--- | :--- |
-| `Right Click` / `M` | Toggle Overdrive Drawer |
+| `Right Click` / `Ctrl + m` | Toggle Overdrive Drawer |
 | `k` | Open Interactive Cheatsheet |
-| `Shift + p` / `Shift + c` | Open Playlist / Chapters Menu |
+| `Shift + p` / `Ctrl + c` | Open Playlist / Chapters Menu |
+| `Ctrl + b` | Open Bookmarks Drawer |
 | `w` / `s` | Volume `+10%` / `-10%` (red boost alert above `100%`) |
 | `a` / `d` | Seek `-10s` / `+10s` |
 | `Left` / `Right` | Fine Seek `-3s` / `+3s` |
 | `t` / `T` | Flash / Pin Playback & Clock Card |
 | `Ctrl + t` / `Ctrl + Shift + t` | Toggle Live Clock / Cycle Font Size |
-| `c` / `n` | Toggle Subtitles / Cycle Audio Track |
+| `c` | Toggle Subtitles |
+| `v` / `Shift + v` | Cycle Subtitles Forward / Backward (OSD Pill) |
+| `n` / `Shift + n` | Cycle Audio Track Forward / Backward (OSD Pill) |
+| `Shift + c` / `Shift + m` | Open Subtitle / Audio Tracks Drawer |
 | `Ctrl + s` | Capture PNG Screenshot |
 
 ---

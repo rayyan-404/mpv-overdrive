@@ -3532,7 +3532,7 @@ local function on_mouse_move()
     update_hover_at_cursor(false)
 end
 mp.register_script_message("toggle-more-menu", function(page) toggle_menu(page) end)
-mp.add_forced_key_binding("M", "menus-key-m", function() input_mode = "keyboard"; toggle_menu("root") end)
+mp.add_forced_key_binding("Ctrl+m", "menus-key-m", function() input_mode = "keyboard"; toggle_menu("root") end)
 mp.add_forced_key_binding("MBTN_RIGHT", "menus-right-click", function() input_mode = "mouse"; toggle_menu("root") end)
 local last_mm_t = 0
 mp.observe_property("mouse-pos", "native", function(_, pos) if not is_open or not pos or not pos.x or not pos.y then return end; local now = mp.get_time(); if now - last_mm_t < 0.008 then return end; last_mm_t = now; on_mouse_move() end)
